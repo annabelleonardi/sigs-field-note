@@ -6,7 +6,7 @@ import EchoMapTab from './components/EchoMapTab'
 import ArchiveTab from './components/ArchiveTab'
 import { engine, analyzePhoto } from './utils/synesthesia'
 import { makeThumb } from './utils/postcard'
-import { SEED_ECHOES, loadArchive, saveArchive, type EchoPin, type MemoryCard } from './data/echoes'
+import { SEED_ECHOES, loadArchive, saveArchive, type EchoPin, type MajorId, type MemoryCard, type VibeId } from './data/echoes'
 
 type Tab = 'capture' | 'map' | 'archive'
 
@@ -23,6 +23,8 @@ export default function App() {
       return 'zh'
     }
   })
+  const [major, setMajor] = useState<MajorId>('ai')
+  const [vibe, setVibe] = useState<VibeId>('focus')
   const [tab, setTab] = useState<Tab>('capture')
   const [cards, setCards] = useState<MemoryCard[]>([])
   const [userPins, setUserPins] = useState<EchoPin[]>([])
@@ -50,7 +52,7 @@ export default function App() {
   }, [])
 
   const alchemize = (draft: CaptureDraftInput) => {
-    const music = analyzePhoto(draft.img, draft.major)
+    const music = analyzePhoto(draft.img)
     const thumb = makeThumb(draft.img)
     const card: MemoryCard = {
       id: `${Date.now().toString(36)}`,
@@ -70,8 +72,15 @@ export default function App() {
       ambient: draft.ambient ?? 0.42,
       ambientRecorded: draft.ambient !== null,
     }
-    engine.configure(music, draft.major)
     setKeepsake({ card, img: draft.img })
+  }
+
+  const changePerspective = (nextMajor: MajorId, nextVibe: VibeId) => {
+    setMajor(nextMajor)
+    setVibe(nextVibe)
+    setKeepsake((current) => current && {
+      ...current, card: { ...current.card, major: nextMajor, vibe: nextVibe },
+    })
   }
 
   // card travels with the pin so a single persist writes both —
@@ -166,7 +175,7 @@ export default function App() {
 
       <main className="relative mx-auto min-h-0 w-full max-w-[1440px] flex-1 overflow-hidden">
         <div className={tab === 'capture' && !keepsake ? 'relative h-full' : 'hidden'}>
-          <CaptureTab lang={lang} visible={tab === 'capture' && !keepsake} onAlchemize={alchemize} />
+          <CaptureTab lang={lang} major={major} vibe={vibe} setMajor={setMajor} setVibe={setVibe} visible={tab === 'capture' && !keepsake} onAlchemize={alchemize} />
         </div>
         {keepsake ? (
           <LivingKeepsake
@@ -176,6 +185,7 @@ export default function App() {
             onClose={() => setKeepsake(null)}
             onPinToMap={pinToMap}
             onSaveArchive={saveToArchive}
+            onPerspectiveChange={changePerspective}
           />
         ) : tab !== 'capture' ? (
           <div className="mx-auto h-full max-w-[920px]">

@@ -5,7 +5,7 @@
  */
 
 import type { MemoryCard } from '../data/echoes'
-import { zoneById } from '../data/echoes'
+import { arrangementTempo, scaleLabel, zoneById } from '../data/echoes'
 
 const W = 1080
 const H = 1440
@@ -156,13 +156,14 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   ctx.fillStyle = muted
   ctx.font = '500 21px "Noto Sans SC", sans-serif'
   const hometown = card.hometown?.trim()
-  if (hometown) ctx.fillText(fitText(ctx, hometown, 535), margin, 1384)
+  if (hometown) ctx.fillText(fitText(ctx, hometown, 475), margin, 1384)
   else ctx.fillText(lang === 'zh' ? '清深拾光' : 'SIGS Field-Note', margin, 1384)
 
   ctx.textAlign = 'right'
   ctx.fillStyle = purple
   ctx.font = '500 21px "JetBrains Mono", monospace'
-  const signature = fitText(ctx, `${card.scaleName} · ${card.bpm} BPM`, 240)
+  const bpm = card.ambientRecorded === undefined ? card.bpm : arrangementTempo(card.bpm, card.vibe)
+  const signature = fitText(ctx, `${scaleLabel(card.scaleName)} · ${bpm} BPM`, 325)
   ctx.fillText(signature, W - margin, 1384)
   const signatureLeft = W - margin - ctx.measureText(signature).width
   card.palette.slice(0, 3).forEach((color, index) => {

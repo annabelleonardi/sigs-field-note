@@ -3,7 +3,7 @@ import { Download, NotebookText, Play, Trash2 } from 'lucide-react'
 import { engine, scaleNotesByName } from '../utils/synesthesia'
 import { downloadPostcard, renderPostcard } from '../utils/postcard'
 import { loadImageFromSrc } from '../utils/presets'
-import { majorById, vibeById, zoneById, ZONES, type MemoryCard } from '../data/echoes'
+import { arrangementTempo, majorById, scaleLabel, vibeById, zoneById, ZONES, type MemoryCard } from '../data/echoes'
 
 interface ArchiveProps {
   lang: 'zh' | 'en'
@@ -41,6 +41,7 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
       engine.configure(
         { swatches: card.palette, scaleName: card.scaleName, scaleNotes: scaleNotesByName(card.scaleName), bpm: card.bpm, warmth: card.warmth, brightness: 0.5 },
         card.major,
+        card.ambientRecorded === undefined ? undefined : { seed: card.seed, vibe: card.vibe, energy: card.ambientRecorded ? card.ambient : undefined },
       )
       engine.playChord()
     })
@@ -66,7 +67,7 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
     <div className="scroll-thin h-full overflow-y-auto pb-6 paper-grain">
       <div className="px-5 pt-6 pb-2">
         <h2 className="font-serif text-[22px] font-bold">{t('拾光手账', 'My Field-Note Archive')}</h2>
-        <p className="mt-1 text-[11px] text-muted">{t('你炼成的每一张声景明信片都收藏在这里', 'Every soundscape you alchemized lives here')}</p>
+        <p className="mt-1 text-[11px] text-muted">{t('你的明信片仅保存在此浏览器。', 'Your postcards are saved in this browser.')}</p>
       </div>
 
       {/* zone progress */}
@@ -124,7 +125,7 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
                     {t(majorById(card.major).cn, majorById(card.major).en)}
                   </span>
                   <span className="absolute bottom-2 left-2 font-mono text-[10px] font-bold tabular-nums text-white drop-shadow">
-                    {card.scaleName} · {card.bpm}
+                    {scaleLabel(card.scaleName)} · {card.ambientRecorded === undefined ? card.bpm : arrangementTempo(card.bpm, card.vibe)}
                   </span>
                   <button
                     onClick={() => {

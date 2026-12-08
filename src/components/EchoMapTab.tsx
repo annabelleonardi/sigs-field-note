@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Compass, Music4, Trash2, X } from 'lucide-react'
 import { engine, scaleNotesByName } from '../utils/synesthesia'
-import { ZONES, majorById, zoneById, type EchoPin, type ZoneId } from '../data/echoes'
+import { ZONES, majorById, scaleLabel, zoneById, type EchoPin, type ZoneId } from '../data/echoes'
 
 interface MapProps {
   lang: 'zh' | 'en'
@@ -133,7 +133,7 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
         <h2 className="font-serif text-[22px] font-bold">{t('清深声景地图', 'SIGS Echo Map')}</h2>
         <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
           <Compass size={12} className="text-accent" />
-          {t('每一枚声音图钉，都是一段被拾起的校园时光', 'Every sound pin is a picked-up campus moment')}
+          {t('地图包含示例声景，你的图钉仅保存在此浏览器。', 'Explore illustrative soundscapes. Your pins stay in this browser.')}
         </p>
       </div>
 
@@ -224,17 +224,16 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
               </div>
               <div className="flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="font-serif text-[16px] font-bold">{selected.name}</span>
+                  <span className="font-serif text-[16px] font-bold">{selected.user ? selected.name : t('示例声景', 'Illustrative soundscape')}</span>
                   <span className="rounded-full bg-heritage px-2 py-0.5 text-[11px] font-medium text-white">
                     {t(majorById(selected.major).cn, majorById(selected.major).en)}
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted">
-                  <span>{selected.hometown}</span>
-                  <span>·</span>
+                  {selected.hometown && <><span>{selected.hometown}</span><span>·</span></>}
                   <span>{t(zoneById(selected.zone).cn, zoneById(selected.zone).en)}</span>
                   <span>·</span>
-                  <span>{selected.scaleName} {selected.bpm} BPM</span>
+                  <span>{scaleLabel(selected.scaleName)} · {selected.bpm} BPM</span>
                 </div>
               </div>
               <button
@@ -270,18 +269,11 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
               )}
             </div>
 
-            <p className="mt-3 font-serif text-[14px] leading-relaxed">“{selected.note}”</p>
+            <p className="mt-3 font-serif text-[14px] leading-relaxed">{selected.user ? `“${selected.note}”` : t(selected.culturalCN, selected.culturalEN)}</p>
             {selected.thumb && (
               <img src={selected.thumb} alt="scene" className="mt-2 h-28 w-full rounded-xl border border-cardline object-cover" />
             )}
 
-            <div className="mt-3 rounded-xl border border-[#E7D8EC] bg-[#F9F2FA] p-3">
-              <div className="mb-1 font-mono text-[11px] font-bold tracking-[0.18em] text-heritage">
-                {t('家乡×清深文化彩蛋', 'HOMETOWN × MAJOR CULTURAL NOTE')}
-              </div>
-              <p className="text-[12px] leading-relaxed text-ink">{lang === 'zh' ? selected.culturalCN : selected.culturalEN}</p>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{lang === 'zh' ? selected.culturalEN : selected.culturalCN}</p>
-            </div>
           </div>
         </div>
       )}

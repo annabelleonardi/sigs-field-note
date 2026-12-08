@@ -9,7 +9,7 @@
  *  · Autoplay unlock on first user gesture
  */
 
-import type { MajorId, VibeId } from '../data/echoes'
+import { arrangementTempo, type MajorId, type VibeId } from '../data/echoes'
 
 /* ------------------------------------------------------------ color → music */
 
@@ -68,7 +68,7 @@ const hslToHex = (h: number, s: number, l: number): string => {
 }
 
 /** Sample real pixel hue / luminance / saturation and derive swatches + scale. */
-export function analyzePhoto(img: HTMLImageElement, major: MajorId): ColorMusic {
+export function analyzePhoto(img: HTMLImageElement): ColorMusic {
   const S = 52
   const canvas = document.createElement('canvas')
   canvas.width = S
@@ -125,10 +125,9 @@ export function analyzePhoto(img: HTMLImageElement, major: MajorId): ColorMusic 
     swatches.push(brightness > 0.5 ? '#E8B84B' : brightness > 0.3 ? '#8FA6B8' : '#2A3852')
   }
 
-  // scale selection: photo warmth drives modality; Global majors love Pelog
+  // Photo warmth drives modality for new keepsakes. Legacy scales remain playable.
   let chosen: (typeof SCALES)[number]
-  if (major === 'global') chosen = SCALES[5]
-  else if (warmth > 0.42) chosen = SCALES[0]
+  if (warmth > 0.42) chosen = SCALES[0]
   else if (warmth > 0.26) chosen = SCALES[1]
   else if (warmth > 0.16) chosen = SCALES[2]
   else if (warmth > 0.09) chosen = SCALES[3]
@@ -217,16 +216,54 @@ const TIMBRE_INSTRUMENT: Record<Timbre, InstrumentId> = {
   bio: 'vibraphone',
   habitat: 'guitar-nylon',
   global: 'guitar-nylon',
+  systems: 'marimba',
+  management: 'piano',
+  other: 'guitar-nylon',
 }
 
-/** Per-scale accompaniment voicings, one chord per bar. */
+/** Chord-tone voicings for each saved pitch palette. */
 const PROGRESSIONS: Record<string, number[][]> = {
-  Dmaj9: [[50, 54, 57], [55, 59, 62], [47, 50, 54]], // Imaj9 → IVmaj7 → vi7
-  G6: [[55, 59, 62], [48, 52, 55], [52, 55, 59]], // I6 → IVmaj7 → vi7
-  Fmaj7: [[53, 57, 60], [58, 62, 65], [50, 53, 57]], // Imaj7 → IVmaj7 → vi7
-  Cmaj9: [[48, 52, 55], [53, 57, 60], [57, 60, 64]], // Imaj9 → IVmaj7 → vi7
-  Amin11: [[45, 48, 52], [41, 45, 48], [48, 52, 55]], // i9 → bVI → bIII
+  Dmaj9: [[50, 54, 57], [55, 59, 62], [47, 50, 54]],
+  G6: [[55, 59, 62], [48, 52, 55], [52, 55, 59]],
+  Fmaj7: [[53, 57, 60], [58, 62, 65], [50, 53, 57]],
+  Cmaj9: [[48, 52, 55], [53, 57, 60], [57, 60, 64]],
+  Amin11: [[45, 48, 52], [41, 45, 48], [48, 52, 55]],
   Pelog: [[48, 52, 56], [49, 54, 56], [48, 52, 54]],
+}
+
+interface PerformanceProfile {
+  beats: [number, number, number]
+  tones: [number, number, number]
+  register: number
+  touch: number
+}
+
+const PERFORMANCE: Record<Timbre, PerformanceProfile> = {
+  ai:         { beats: [0.5, 2, 2.5], tones: [2, 1, 0], register: 12, touch: 1 },
+  design:     { beats: [0.75, 1.75, 3.25], tones: [0, 2, 1], register: 12, touch: 0.94 },
+  systems:    { beats: [0.75, 1.5, 2.75], tones: [1, 2, 0], register: 12, touch: 1.08 },
+  materials:  { beats: [1, 2.25, 2.75], tones: [0, 1, 0], register: 0, touch: 0.9 },
+  marine:     { beats: [1.25, 2.5, 3.5], tones: [2, 0, 1], register: 12, touch: 0.9 },
+  env:        { beats: [1.5, 2.5, 3.25], tones: [1, 0, 1], register: 0, touch: 0.83 },
+  bio:        { beats: [0.5, 1, 3], tones: [1, 2, 1], register: 0, touch: 1.04 },
+  habitat:    { beats: [0.5, 1.75, 3], tones: [2, 0, 2], register: 0, touch: 1 },
+  management: { beats: [0.5, 1.5, 3.5], tones: [0, 1, 2], register: 0, touch: 0.96 },
+  other:      { beats: [1.25, 2.25, 3.25], tones: [2, 1, 0], register: 0, touch: 0.92 },
+  global:     { beats: [0.5, 2, 2.5], tones: [2, 1, 0], register: 0, touch: 1 },
+}
+
+const FALLBACK_TIMBRE: Partial<Record<Timbre, Timbre>> = { systems: 'materials', management: 'design', other: 'global' }
+const MOOD: Record<VibeId, { gain: number; density: number }> = {
+  focus: { gain: 1, density: 0.65 },
+  chill: { gain: 0.85, density: 0.42 },
+  spark: { gain: 1.06, density: 0.92 },
+  homesick: { gain: 0.84, density: 0.32 },
+}
+
+interface Arrangement {
+  seed: number
+  vibe: VibeId
+  energy?: number
 }
 
 class SynesthesiaEngine {
@@ -247,6 +284,8 @@ class SynesthesiaEngine {
   private notes: number[] = SCALES[0].notes
   private scaleName = SCALES[0].name
   private timbre: Timbre = 'ai'
+  private arrangement: Arrangement = { seed: 1, vibe: 'focus' }
+  private hasPerformanceProfile = false
   private bpm = 72
   private chordTimers: number[] = []
   private ambientTimer: number | null = null
@@ -357,12 +396,14 @@ class SynesthesiaEngine {
     return buf
   }
 
-  configure(music: ColorMusic, timbre: Timbre): void {
+  configure(music: ColorMusic, timbre: Timbre, arrangement?: Arrangement): void {
     this.cancelChord()
     this.notes = music.scaleNotes
     this.scaleName = music.scaleName
     this.timbre = timbre
-    this.bpm = music.bpm
+    this.hasPerformanceProfile = arrangement !== undefined
+    this.arrangement = arrangement ?? { seed: 1, vibe: 'focus' }
+    this.bpm = arrangementTempo(music.bpm, this.arrangement.vibe)
     this.preloadTimbre()
   }
 
@@ -455,9 +496,11 @@ class SynesthesiaEngine {
     if (!this.ctx || !this.chimeBus) return
     const ctx = this.ctx
     const t = ctx.currentTime
-    const note = this.notes[((degree % this.notes.length) + this.notes.length) % this.notes.length] + 12
+    const profile = PERFORMANCE[this.timbre]
+    const register = this.hasPerformanceProfile ? profile.register : 12
+    const note = this.notes[((degree % this.notes.length) + this.notes.length) % this.notes.length] + register
     const f = midiToFreq(note)
-    const vel = Math.min(1, Math.max(0.15, velocity))
+    const vel = Math.min(1, Math.max(0.15, velocity * (this.hasPerformanceProfile ? profile.touch : 1)))
     const out = this.chimeBus
 
     // sampled instrument once buffers are ready (real-instrument sound);
@@ -472,7 +515,8 @@ class SynesthesiaEngine {
     }
     void this.loadInstrument(inst)
 
-    switch (this.timbre) {
+    const fallback = FALLBACK_TIMBRE[this.timbre] ?? this.timbre
+    switch (fallback) {
       case 'ai': {
         // crystalline FM bell
         const carrier = ctx.createOscillator()
@@ -690,20 +734,36 @@ class SynesthesiaEngine {
     const t = Math.max(start, now + 0.04)
     const beat = 60 / this.bpm
     const progression = PROGRESSIONS[this.scaleName] ?? PROGRESSIONS.Dmaj9
-    const [root, middle, top] = progression[bar % progression.length]
+    const phraseBar = bar % 8
+    const cadence = [0, 1, 2, 1, 0, 2, 1, 0]
+    const chord = progression[cadence[phraseBar]]
     const lead = TIMBRE_INSTRUMENT[this.timbre]
     const backing = this.sampleBuffers.piano ? 'piano' : lead
     const melody = this.sampleBuffers[lead] ? lead : backing
-    const octave = melody === 'guitar-nylon' ? 0 : 12
+    const profile = PERFORMANCE[this.timbre]
+    const mood = MOOD[this.arrangement.vibe]
+    const energy = this.arrangement.energy ?? 0.5
+    const density = Math.max(0.15, Math.min(1, mood.density + (energy - 0.5) * 0.48))
+    const accent = mood.gain * (0.94 + energy * 0.12)
+    const variation = ((Math.imul(this.arrangement.seed ^ (phraseBar + 1), 2654435761) >>> 0) % 100) / 100
+    const ending = phraseBar === 3 || phraseBar === 7
 
-    // Broken chords leave space for a short answer from the postcard's instrument.
-    this.playSample(backing, root, 0.58, t, out)
-    this.playSample(backing, middle, 0.34, t + beat, out)
-    this.playSample(backing, top, 0.42, t + beat * 1.5, out)
-    this.playSample(backing, middle, 0.30, t + beat * 3, out)
-    this.playSample(melody, top + octave, 0.47, t + beat * 0.5, out)
-    this.playSample(melody, middle + octave, 0.40, t + beat * 2, out)
-    this.playSample(melody, root + octave, 0.35, t + beat * 2.5, out)
+    this.playSample(backing, chord[0], 0.58 * accent, t, out)
+    if (!ending) this.playSample(backing, chord[1], 0.34 * accent, t + beat, out)
+    this.playSample(backing, chord[2], 0.42 * accent, t + beat * 1.5, out)
+    if (!ending && (phraseBar === 0 || variation < density)) {
+      this.playSample(backing, chord[1], 0.30 * accent, t + beat * 3, out)
+    }
+
+    // The second half answers the opening motif. Cadences leave the last beat open.
+    profile.beats.forEach((placement, index) => {
+      if (ending && index > 0) return
+      if (index === 2 && phraseBar !== 0 && variation > density) return
+      const tone = ending ? 0 : profile.tones[phraseBar >= 4 ? (index + 1) % 3 : index]
+      const register = phraseBar === 6 && index === 0 && variation < density && melody !== 'guitar-nylon'
+        ? profile.register + 12 : profile.register
+      this.playSample(melody, chord[tone] + register, (0.47 - index * 0.06) * accent, t + beat * placement, out)
+    })
 
     const next = t + beat * 4
     // Schedule ahead on the audio clock so timer jitter doesn't shift the beat.

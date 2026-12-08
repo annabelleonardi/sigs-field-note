@@ -4,7 +4,7 @@ import { Boxes, Brush, Building2, Camera, Check, Dna, Gem, Globe, Leaf, Loader2,
 import { PRESETS, resolvePresetImage, type ScenePreset } from '../utils/presets'
 import { analyzePhoto, captureAmbientEnergy, engine, VIBE_ATMOS, type AtmosId } from '../utils/synesthesia'
 import { loadImageFromSrc } from '../utils/presets'
-import { MAJORS, VIBES, ZONES, majorById, type MajorId, type VibeId, type ZoneId } from '../data/echoes'
+import { MAJORS, VIBES, ZONES, majorById, type MajorId, type ParticleStyle, type VibeId, type ZoneId } from '../data/echoes'
 
 export interface CaptureDraftInput {
   img: HTMLImageElement
@@ -18,17 +18,16 @@ export interface CaptureDraftInput {
 interface CaptureProps {
   lang: 'zh' | 'en'
   visible: boolean
+  major: MajorId
+  vibe: VibeId
+  setMajor: (value: MajorId) => void
+  setVibe: (value: VibeId) => void
   onAlchemize: (draft: CaptureDraftInput) => void
 }
 
-export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps) {
+export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVibe, onAlchemize }: CaptureProps) {
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [zone, setZone] = useState<ZoneId>('dasha')
-  const [major, setMajor] = useState<MajorId>('ai')
-  const [vibe, setVibe] = useState<VibeId>('focus')
-  // chip highlight waits for the judge's own tap — defaults stay visually quiet
-  const [majorTouched, setMajorTouched] = useState(false)
-  const [vibeTouched, setVibeTouched] = useState(false)
   const [presetBusy, setPresetBusy] = useState<string | null>(null)
   const [micState, setMicState] = useState<'idle' | 'request' | 'rec' | 'done' | 'denied'>('idle')
   const [micLevel, setMicLevel] = useState<number | null>(null)
@@ -82,7 +81,7 @@ export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps)
       if (!active.current || preview !== previewRequest.current) return
       await engine.unlock()
       if (!active.current || preview !== previewRequest.current) return
-      engine.configure(analyzePhoto(image, major), major)
+      engine.configure(analyzePhoto(image), major)
       engine.playChord()
     } catch {
       if (request === photoRequest.current) setPhotoError(true)
@@ -148,11 +147,10 @@ export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps)
   // major chips act as an instrument sampler: one audibly distinct note per tap
   const sampleMajor = (m: MajorId) => {
     setMajor(m)
-    setMajorTouched(true)
     const request = ++previewRequest.current
     void engine.unlock().then(() => {
       if (!active.current || request !== previewRequest.current) return
-      engine.configure({ swatches: [], scaleName: 'Dmaj9', scaleNotes: [62, 64, 66], bpm: 72, warmth: 0.5, brightness: 0.5 }, m)
+      engine.configure({ swatches: [], scaleName: 'Dmaj9', scaleNotes: [62, 64, 66], bpm: 72, warmth: 0.5, brightness: 0.5 }, m, { seed: 1, vibe })
       engine.playChime(2, 0.6)
     })
   }
@@ -163,7 +161,7 @@ export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps)
     previewRequest.current++
     engine.cancelChord()
     void engine.unlock()
-    const music = analyzePhoto(img, major)
+    const music = analyzePhoto(img)
     setCeremony({ palette: music.swatches, scaleName: music.scaleName, bpm: music.bpm })
     ceremonyTimer.current = window.setTimeout(() => {
       onAlchemize({ img, photoSrc: img.src, zone, major, vibe, ambient: micLevel })
@@ -245,9 +243,10 @@ export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps)
                 <button
                   key={m.id}
                   onClick={() => sampleMajor(m.id)}
+                  aria-pressed={major === m.id}
                   style={{ minHeight: 40 }}
                   className={`tactile shrink-0 snap-start whitespace-nowrap rounded-full border px-3 py-2 text-[12px] font-medium ${
-                    majorTouched && major === m.id ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
+                    major === m.id ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
                   }`}
                 >
                   {t(m.cn, m.en)}
@@ -259,10 +258,10 @@ export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps)
             <div className="mt-2 flex items-center gap-3 rounded-xl border border-cardline bg-white px-3 py-2.5">
               <span
                 className="shimmer flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                style={{ background: `${paletteFor(major)}22` }}
+                style={{ background: `${paletteFor(majorById(major).particles)}22` }}
               >
                 {(() => {
-                  const Icon = glyphFor(major)
+                  const Icon = glyphFor(majorById(major).particles)
                   return <Icon size={16} className="text-ink" />
                 })()}
               </span>
@@ -288,13 +287,13 @@ export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps)
               {VIBES.map((v) => (
                 <button
                   key={v.id}
+                  aria-pressed={vibe === v.id}
                   onClick={() => {
                     setVibe(v.id)
-                    setVibeTouched(true)
                   }}
                   style={{ minHeight: 40 }}
                   className={`tactile shrink-0 snap-start whitespace-nowrap rounded-full border px-3 py-2 text-[12px] ${
-                    vibeTouched && vibe === v.id ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
+                    vibe === v.id ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
                   }`}
                 >
                   {t(v.cn, v.en)}
@@ -370,10 +369,10 @@ const ATMOS_LABEL: Record<AtmosId, [string, string]> = {
   rain: ['夜雨', 'Night Rain'],
 }
 
-function paletteFor(m: MajorId): string {
+function paletteFor(m: ParticleStyle): string {
   return { ai: '#4A90D9', marine: '#3E7A9E', design: '#E05A2B', materials: '#8A6D3B', env: '#4E7A4E', bio: '#B8637A', habitat: '#5A7291', global: '#C99A2C' }[m]
 }
 
-function glyphFor(m: MajorId): LucideIcon {
+function glyphFor(m: ParticleStyle): LucideIcon {
   return { ai: Boxes, marine: Waves, design: Brush, materials: Gem, env: Leaf, bio: Dna, habitat: Building2, global: Globe }[m]
 }

@@ -3,7 +3,7 @@ import { ArrowLeft, CloudFog, Download, MapPin, Pause, Play, Sparkles, Sunrise }
 import LivingPostcardCanvas from './LivingPostcardCanvas'
 import { engine, scaleNotesByName, VIBE_ATMOS, type AtmosId, type ColorMusic } from '../utils/synesthesia'
 import { renderPostcard, downloadPostcard } from '../utils/postcard'
-import { majorById, vibeById, zoneById, type EchoPin, type MemoryCard } from '../data/echoes'
+import { MAJORS, VIBES, arrangementTempo, majorById, scaleLabel, vibeById, zoneById, type EchoPin, type MajorId, type MemoryCard, type VibeId } from '../data/echoes'
 
 interface KeepsakeProps {
   card: MemoryCard
@@ -11,15 +11,14 @@ interface KeepsakeProps {
   lang: 'zh' | 'en'
   onClose: () => void
   onPinToMap: (pin: EchoPin, card: MemoryCard) => void
+  onPerspectiveChange: (major: MajorId, vibe: VibeId) => void
   onSaveArchive: (card: MemoryCard) => void
 }
 
-export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, onSaveArchive }: KeepsakeProps) {
+export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, onSaveArchive, onPerspectiveChange }: KeepsakeProps) {
   const [playing, setPlaying] = useState(true)
-  const [atmos, setAtmos] = useState(() => {
-    const layers = VIBE_ATMOS[card.vibe]
-    return { mist: layers.includes('mist'), golden: layers.includes('golden'), rain: layers.includes('rain') }
-  })
+  const [atmos, setAtmos] = useState(() => atmosphereFor(card.vibe))
+  const announced = useRef(false)
   const audioSession = useRef<{ playing: boolean; atmos: Record<AtmosId, boolean> } | null>(null)
   const [note, setNote] = useState(card.note)
   const [hometown, setHometown] = useState(card.hometown)
@@ -43,18 +42,22 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   const major = majorById(card.major)
   const zone = zoneById(card.zone)
   const vibe = vibeById(card.vibe)
+  const tempo = arrangementTempo(card.bpm, card.vibe)
 
   useEffect(() => {
-    const session = { playing: true, atmos }
+    const session = { playing, atmos }
     const ids = ['mist', 'golden', 'rain'] as const
     let confirmation: number | undefined
     audioSession.current = session
     void engine.unlock().then(() => {
       if (audioSession.current !== session) return
-      engine.configure(music, card.major)
+      engine.configure(music, card.major, { seed: card.seed, vibe: card.vibe, energy: card.ambientRecorded ? card.ambient : undefined })
       if (session.playing) engine.startAmbient()
-      engine.playChime(0, 0.7)
-      confirmation = window.setTimeout(() => engine.playChime(2, 0.5), 180)
+      if (!announced.current) {
+        announced.current = true
+        engine.playChime(0, 0.7)
+        confirmation = window.setTimeout(() => engine.playChime(2, 0.5), 180)
+      }
       for (const id of ids) engine.setAtmosphere(id, session.atmos[id])
     })
     return () => {
@@ -65,7 +68,14 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
       engine.stopAmbient()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [music, card.major, card.vibe, card.seed, card.ambientRecorded, card.ambient])
+
+  const changePerspective = (nextMajor: MajorId, nextVibe: VibeId) => {
+    if (nextMajor === card.major && nextVibe === card.vibe) return
+    if (nextVibe !== card.vibe) setAtmos(atmosphereFor(nextVibe))
+    setSaved(false)
+    onPerspectiveChange(nextMajor, nextVibe)
+  }
 
   const togglePlay = () => {
     const session = audioSession.current
@@ -129,15 +139,15 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
     const pin: EchoPin = {
       id: `user-${c.id}`,
       name: lang === 'zh' ? '我 · 拾光者' : 'Me · Field-Noter',
-      hometown: hometown.trim() || (lang === 'zh' ? '未填家乡' : 'Somewhere on Earth'),
+      hometown: hometown.trim(),
       major: c.major,
       zone: c.zone,
       note: c.note || (lang === 'zh' ? '（这条频率还没有留言）' : '(this frequency is still blank)'),
-      culturalCN: `${zone.cn}·${major.cn}：${vibe.cn}的${card.scaleName}频率，在这里留下了一段校园声景。`,
-      culturalEN: `${zone.en} · ${major.en}: a ${vibe.en} moment at ${card.scaleName}, a soundscape inspired by this campus scene.`,
+      culturalCN: `${zone.cn}·${major.cn}：${vibe.cn}的${scaleLabel(card.scaleName)}，在这里留下了一段校园声景。`,
+      culturalEN: `${zone.en} · ${major.en}: a ${vibe.en} moment at ${scaleLabel(card.scaleName)}, a soundscape inspired by this campus scene.`,
       palette: c.palette,
       scaleName: c.scaleName,
-      bpm: c.bpm,
+      bpm: tempo,
       thumb: c.thumb,
       createdAt: c.createdAt,
       user: true,
@@ -169,7 +179,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
     <div className="fade-in mx-auto flex h-full flex-col bg-ink lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:gap-8 lg:bg-paper lg:px-10 lg:py-7">
       {/* full-bleed living canvas */}
       <div className="relative min-h-0 flex-1 lg:overflow-hidden lg:rounded-sm">
-        <LivingPostcardCanvas img={img} major={card.major} music={music} colors={card.palette} atmos={atmos} onPluck={pluck} />
+        <LivingPostcardCanvas img={img} major={major.particles} music={music} colors={card.palette} atmos={atmos} onPluck={pluck} />
         <div aria-hidden={hasPlayed} className={`pointer-events-none absolute inset-x-4 bottom-10 z-10 flex justify-center transition-opacity duration-500 ${hasPlayed ? 'opacity-0' : 'opacity-100'}`}>
           <p className="rounded-full bg-ink/80 px-4 py-2 text-center font-serif text-sm text-white">
             {t('轻触或拖动照片，让色彩发出声音。', 'Touch or drag the photograph to hear its colors.')}
@@ -183,7 +193,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
           {t('返回炼金室', 'Studio')}
         </button>
         <div className="absolute right-3 top-3 rounded-full bg-black/35 px-3 py-1.5 font-mono text-[10px] tabular-nums text-white backdrop-blur-sm">
-          {card.scaleName} · {card.bpm} BPM
+          {scaleLabel(card.scaleName)} · {tempo} BPM
         </div>
         <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[11px] tracking-[0.18em] text-white/70">
           {t(major.physicsCN, major.physicsEN).toUpperCase()} · DRAG TO PLAY
@@ -205,13 +215,28 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
             ))}
             <div className="ml-1 leading-tight">
               <div className="font-mono text-[11px] font-bold tabular-nums">
-                {card.scaleName} · {card.bpm} BPM
+                {scaleLabel(card.scaleName)} · {tempo} BPM
               </div>
               <div className="text-[11px] text-muted">
                 {t('暖度', 'Warmth')} {Math.round(card.warmth * 100)}% · {t(zone.cn, zone.en)} · {t(vibe.cn, vibe.en)}
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          <label className="grid gap-1 text-xs text-muted">
+            {t('我的学科', 'My discipline')}
+            <select value={card.major} onChange={(event) => changePerspective(event.target.value as MajorId, card.vibe)} className="min-w-0 rounded-lg border border-cardline bg-white px-2 py-2.5 text-sm text-ink">
+              {MAJORS.map((choice) => <option key={choice.id} value={choice.id}>{t(choice.cn, choice.en)}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            {t('此刻心境', 'Mood')}
+            <select value={card.vibe} onChange={(event) => changePerspective(card.major, event.target.value as VibeId)} className="min-w-0 rounded-lg border border-cardline bg-white px-2 py-2.5 text-sm text-ink">
+              {VIBES.map((choice) => <option key={choice.id} value={choice.id}>{t(choice.cn, choice.en)}</option>)}
+            </select>
+          </label>
         </div>
 
         {/* audio controls */}
@@ -250,7 +275,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
             value={hometown}
             onChange={(e) => setHometown(e.target.value)}
             maxLength={24}
-            placeholder={t('你的家乡 · Hometown (e.g. Jakarta → Shenzhen)', 'Hometown (e.g. Jakarta → Shenzhen)')}
+            placeholder={t('家乡（可选）', 'Hometown (optional)')}
             className="w-full rounded-xl border border-cardline bg-white px-3.5 py-2.5 font-mono text-[12px] outline-none placeholder:text-muted/60 focus:border-accent"
           />
         </div>
@@ -282,4 +307,9 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
       </div>
     </div>
   )
+}
+
+function atmosphereFor(vibe: VibeId): Record<AtmosId, boolean> {
+  const layers = VIBE_ATMOS[vibe]
+  return { mist: layers.includes('mist'), golden: layers.includes('golden'), rain: layers.includes('rain') }
 }

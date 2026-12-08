@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { MajorId } from '../data/echoes'
+import type { ParticleStyle } from '../data/echoes'
 import type { ColorMusic } from '../utils/synesthesia'
 
 interface AtmosState {
@@ -10,7 +10,7 @@ interface AtmosState {
 
 interface CanvasProps {
   img: HTMLImageElement | null
-  major: MajorId
+  major: ParticleStyle
   music: ColorMusic
   colors: string[]
   atmos: AtmosState
