@@ -5,6 +5,7 @@ import { arrangeJourney, type JourneyPlan } from '../utils/journey'
 import { engine } from '../utils/synesthesia'
 import { loadMemoryPhoto, type SharedMemory } from '../utils/memory'
 import { downloadPostcard, renderPostcard } from '../utils/postcard'
+import CampusDiorama, { CAMPUS_ANCHORS } from './CampusDiorama'
 import { illustrativeMemories, PalaceStudy, type Study } from './PalaceStudies'
 
 interface Props {
@@ -145,9 +146,12 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(290px,1fr)] lg:gap-9">
         <section className="min-w-0">
-          {studyMode && <PalaceStudy study={study} cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
+          {studyMode
+            ? <PalaceStudy study={study} cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />
+            : <CampusDiorama cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
+          {!studyMode && <h2 className="mb-2 mt-5 font-serif text-lg font-semibold">{t('其他记忆地点', 'Other memory locations')}</h2>}
           <div className={`grid gap-2 ${studyMode ? 'mt-4 grid-cols-2' : 'grid-cols-2 md:grid-cols-3'}`} aria-label={t('校园角落', 'Campus places')}>
-            {zones.map((entry) => {
+            {zones.filter((entry) => studyMode || !CAMPUS_ANCHORS.some(({ zone }) => zone === entry.id)).map((entry) => {
               const locationCards = memories.filter((card) => card.zone === entry.id)
               const chosen = selectedZone === entry.id || chapter?.zone === entry.id
               return <button key={entry.id} onClick={() => select(entry.id)} aria-pressed={selectedZone === entry.id} className={`min-w-0 overflow-hidden rounded-lg border text-left ${chosen ? 'border-heritage' : 'border-cardline'} ${highlightZone === entry.id ? 'new-memory-light' : ''}`}>
