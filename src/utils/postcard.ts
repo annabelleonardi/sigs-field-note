@@ -5,12 +5,12 @@
  */
 
 import type { MemoryCard } from '../data/echoes'
-import { majorById, vibeById, zoneById } from '../data/echoes'
+import { zoneById } from '../data/echoes'
 
 const W = 1080
 const H = 1440
 
-/** deterministic pseudo-random from seed for reproducible waveform bars */
+/** deterministic pseudo-random from seed for reproducible paper texture */
 function seeded(seed: number): () => number {
   let s = seed || 1
   return () => {
@@ -94,134 +94,83 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   const ctx = canvas.getContext('2d')!
   const rnd = seeded(card.seed)
 
-  // archival paper
+  const ink = '#25201F'
+  const muted = '#695F59'
+  const purple = '#60246C'
+  const rule = '#D9CCC2'
+  const margin = 76
+  const contentWidth = W - margin * 2
+
   ctx.fillStyle = '#FAF8F4'
   ctx.fillRect(0, 0, W, H)
-  ctx.fillStyle = 'rgba(28,27,24,0.03)'
-  for (let i = 0; i < 1400; i++) ctx.fillRect(rnd() * W, rnd() * H, 1.4, 1.4)
+  ctx.fillStyle = 'rgba(37,32,31,0.04)'
+  for (let i = 0; i < 2800; i++) ctx.fillRect(rnd() * W, rnd() * H, 1.2, 1.2)
 
-  // editorial header
-  ctx.fillStyle = '#1C1B18'
-  ctx.font = '700 52px "Noto Serif SC", Georgia, serif'
-  const title = '清深拾光'
-  const subtitleX = 80 + ctx.measureText(title).width + 18
-  ctx.fillText(title, 80, 120)
-  ctx.font = '600 22px "JetBrains Mono", monospace'
-  ctx.fillStyle = '#E05A2B'
-  ctx.fillText('SIGS FIELD-NOTE', subtitleX, 112)
-  ctx.fillStyle = '#6E6A61'
-  ctx.fillText('CAMPUS SOUND & SCENE ALCHEMIST', subtitleX, 140)
-  ctx.fillStyle = '#E05A2B'
-  ctx.fillRect(80, 158, W - 160, 3)
+  ctx.fillStyle = ink
+  ctx.font = '700 68px "Noto Serif SC", Georgia, serif'
+  ctx.fillText('清深拾光', margin, 115)
+  ctx.textAlign = 'right'
+  ctx.fillStyle = purple
+  ctx.font = '600 25px "Noto Sans SC", sans-serif'
+  ctx.fillText('TSINGHUA SIGS', W - margin, 81)
+  ctx.fillStyle = muted
+  ctx.font = '500 18px "JetBrains Mono", monospace'
+  ctx.fillText('CAMPUS FIELD NOTES', W - margin, 113)
+  ctx.fillStyle = rule
+  ctx.fillRect(margin, 157, contentWidth, 2)
 
-  // photo (cover) with film grain + editorial border
-  const px = 80
-  const py = 200
-  const pw = W - 160
-  const ph = 640
-  const img = photo
-  ctx.fillStyle = '#14161a'
-  ctx.fillRect(px, py, pw, ph)
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(px, py, pw, ph)
-  ctx.clip()
-  if (img && img.complete && img.naturalWidth > 0) {
-    const scale = Math.max(pw / img.naturalWidth, ph / img.naturalHeight)
-    const width = img.naturalWidth * scale
-    const height = img.naturalHeight * scale
-    ctx.drawImage(img, px + (pw - width) / 2, py + (ph - height) / 2, width, height)
+  const hasPhoto = photo?.complete && photo.naturalWidth > 0 && photo.naturalHeight > 0
+  const scale = hasPhoto ? Math.min(contentWidth / photo.naturalWidth, 900 / photo.naturalHeight) : 1
+  const photoWidth = hasPhoto ? Math.max(1, Math.round(photo.naturalWidth * scale)) : 0
+  const photoHeight = hasPhoto ? Math.max(1, Math.round(photo.naturalHeight * scale)) : 0
+  const photoY = 187 + Math.round((900 - photoHeight) * 0.39)
+  if (hasPhoto) {
+    ctx.drawImage(photo, Math.round((W - photoWidth) / 2), photoY, photoWidth, photoHeight)
   }
-  // grain over photo
-  ctx.fillStyle = 'rgba(244,243,239,0.12)'
-  for (let i = 0; i < 900; i++) ctx.fillRect(px + rnd() * pw, py + rnd() * ph, 1.6, 1.6)
-  ctx.restore()
-  ctx.strokeStyle = '#E5E0D6'
-  ctx.lineWidth = 2
-  ctx.strokeRect(px - 1, py - 1, pw + 2, ph + 2)
 
-  // swatches + telemetry — palette dots only, no printed hex codes
-  let sx = px
-  for (const hex of card.palette.slice(0, 3)) {
-    ctx.fillStyle = hex
-    ctx.beginPath()
-    ctx.arc(sx + 36, py + ph + 68, 34, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = '#E5E0D6'
-    ctx.stroke()
-    sx += 110
-  }
   const zone = zoneById(card.zone)
-  const major = majorById(card.major)
-  ctx.fillStyle = '#1C1B18'
-  ctx.font = '700 30px "JetBrains Mono", monospace'
-  ctx.fillText(`${card.scaleName} · ${card.bpm} BPM`, 480, py + ph + 57)
-  ctx.fillStyle = '#6E6A61'
-  ctx.font = '500 20px "JetBrains Mono", monospace'
-  ctx.fillText(`WARMTH ${Math.round(card.warmth * 100)}% · ${lang === 'zh' ? zone.cn : zone.en.toUpperCase()}`, 480, py + ph + 88)
-  if (card.ambientRecorded) ctx.fillText(`AMBIENT ${Math.round(card.ambient * 100)}% ENERGY`, 480, py + ph + 115)
+  const date = new Date(card.createdAt).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', {
+    year: 'numeric', month: 'long', day: 'numeric',
+  })
+  const captionY = photoY + photoHeight + (hasPhoto ? 44 : 0)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = muted
+  ctx.font = '500 24px "Noto Sans SC", sans-serif'
+  ctx.fillText(`${lang === 'zh' ? zone.cn : zone.en}  ·  ${date}`, W / 2, captionY)
 
-  // major / hometown heritage stamps
-  let tx = px
-  const tag = (text: string, fill: string) => {
-    ctx.font = '600 24px "Noto Sans SC", sans-serif'
-    const label = fitText(ctx, text, W - px - tx - 40)
-    if (!label) return
-    const wTxt = ctx.measureText(label).width
-    ctx.fillStyle = fill
-    ctx.beginPath()
-    ctx.roundRect(tx, 977, wTxt + 40, 46, 23)
-    ctx.fill()
-    ctx.fillStyle = '#FFFFFF'
-    ctx.fillText(label, tx + 20, 1008)
-    tx += wTxt + 58
+  const note = card.note?.trim()
+  ctx.fillStyle = ink
+  const reflectionSize = photoHeight < 620 ? 48 : 42
+  const reflectionY = captionY + 66 + Math.max(0, 620 - photoHeight) * 0.28
+  ctx.font = `500 ${reflectionSize}px "Noto Serif SC", Georgia, serif`
+  const reflection = note
+    ? (lang === 'zh' ? `「${note}」` : `“${note}”`)
+    : (lang === 'zh' ? '清深的一刻，留在这里。' : 'A moment at SIGS, kept here.')
+  for (const [index, line] of wrapNoteText(ctx, reflection, contentWidth - 28, 2).entries()) {
+    ctx.fillText(line, W / 2, reflectionY + index * (reflectionSize + 10))
   }
-  tag(`${lang === 'zh' ? major.cn : major.en}`, '#660874')
-  if (card.hometown) tag(card.hometown, '#1C1B18')
 
-  // waveform bars (seeded, deterministic fingerprint)
-  const wy = 1040
-  const bars = 64
-  const bw = (W - 160) / bars
-  for (let i = 0; i < bars; i++) {
-    const t = i / bars
-    const amp = (0.25 + 0.75 * Math.abs(Math.sin(t * Math.PI * 3 + card.seed % 7))) * (0.5 + rnd() * 0.5)
-    const bh = amp * 90
-    ctx.fillStyle = i % 5 === 0 ? '#E05A2B' : '#1C1B18'
-    ctx.globalAlpha = 0.85
-    ctx.fillRect(px + i * bw, wy + 45 - bh / 2, bw * 0.55, bh)
-    ctx.globalAlpha = 1
-  }
-  ctx.fillStyle = '#6E6A61'
-  ctx.font = '500 16px "JetBrains Mono", monospace'
-  ctx.fillText(lang === 'zh' ? 'WAVEFORM FINGERPRINT · 声景波形' : 'WAVEFORM FINGERPRINT', px, wy + 116)
-
-  // note in serif — measureText-based wrapping (no mid-word breaks, nothing dropped)
-  ctx.fillStyle = '#1C1B18'
-  ctx.font = '500 40px "Noto Serif SC", Georgia, serif'
-  const note = card.note || (lang === 'zh' ? '此刻的清深，被炼成了一段频率。' : 'This SIGS moment, alchemized into a frequency.')
-  const lines = wrapNoteText(ctx, `“${note}”`, W - 160, 2)
-  ctx.fillText(lines[0], px, 1230)
-  if (lines[1]) ctx.fillText(lines[1], px, 1276)
-
-  // vibe + date footer
-  const vibe = vibeById(card.vibe)
-  const date = new Date(card.createdAt).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
-  ctx.fillStyle = '#6E6A61'
-  ctx.font = '500 22px "JetBrains Mono", monospace'
-  ctx.fillText(`${date} · ${vibe.cn} ${vibe.en} · 22.593°N`, px, 1377)
-  // Tsinghua motto seal — heritage purple, right-aligned above the footer
-  ctx.save()
-  ctx.globalAlpha = 0.85
-  ctx.fillStyle = '#660874'
-  ctx.font = '600 24px "Noto Serif SC", Georgia, serif'
-  ctx.textAlign = 'right'
-  ctx.fillText('自强不息 · 厚德载物', W - px, 1329)
-  ctx.restore()
-  ctx.textAlign = 'right'
-  ctx.fillStyle = '#E05A2B'
-  ctx.fillText('TSINGHUA SIGS · UNIVERSITY TOWN', W - px, 1406)
+  ctx.fillStyle = rule
+  ctx.fillRect(margin, 1339, contentWidth, 2)
   ctx.textAlign = 'left'
+  ctx.fillStyle = muted
+  ctx.font = '500 21px "Noto Sans SC", sans-serif'
+  const hometown = card.hometown?.trim()
+  if (hometown) ctx.fillText(fitText(ctx, hometown, 535), margin, 1384)
+  else ctx.fillText(lang === 'zh' ? '清深拾光' : 'SIGS Field-Note', margin, 1384)
+
+  ctx.textAlign = 'right'
+  ctx.fillStyle = purple
+  ctx.font = '500 21px "JetBrains Mono", monospace'
+  const signature = fitText(ctx, `${card.scaleName} · ${card.bpm} BPM`, 240)
+  ctx.fillText(signature, W - margin, 1384)
+  const signatureLeft = W - margin - ctx.measureText(signature).width
+  card.palette.slice(0, 3).forEach((color, index) => {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(signatureLeft - 70 + index * 18, 1377, 6, 0, Math.PI * 2)
+    ctx.fill()
+  })
 
   return canvas.toDataURL('image/png')
 }
