@@ -46,6 +46,8 @@ export interface MemoryCard {
   warmth: number
   seed: number
   ambient: number // measured energy or legacy fallback
+  atmospheres?: Array<'mist' | 'golden' | 'rain'>
+  legacyPreview?: boolean
   ambientRecorded?: boolean // older archives cannot distinguish measurements from fallback
 }
 
@@ -209,23 +211,22 @@ export function loadArchive(): ArchiveStore {
   }
 }
 
-export function saveArchive(cards: MemoryCard[], pins: EchoPin[]): void {
-  const write = (slimCards: MemoryCard[]) =>
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ cards: slimCards, pins }))
-  // blob/object URLs are session-scoped and revocable — swap them for thumbs;
-  // data URLs (presets, FileReader uploads) stay full-res so archive PNG
-  // re-downloads render sharp
-  const slim = (c: MemoryCard): MemoryCard =>
-    c.photoSrc.startsWith('blob:') ? { ...c, photoSrc: c.thumb } : c
+export type SaveResult = 'saved' | 'thumbnails' | 'failed'
+
+export function saveArchive(cards: MemoryCard[], pins: EchoPin[]): SaveResult {
+  const write = (memories: MemoryCard[]) =>
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ cards: memories, pins }))
   try {
-    write(cards.map(slim))
+    write(cards.map((card) => card.photoSrc?.startsWith('blob:') ? { ...card, photoSrc: card.thumb } : card))
+    return 'saved'
   } catch (error) {
-    // Only quota errors can be recovered by storing thumbnails for the newest 20 cards.
-    if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) return
+    if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) return 'failed'
     try {
-      write(cards.slice(0, 20).map((c) => ({ ...c, photoSrc: c.thumb })))
+      // A quota retry can reduce image detail, but must keep every saved diary entry.
+      write(cards.map((card) => ({ ...card, photoSrc: card.thumb })))
+      return 'thumbnails'
     } catch {
-      /* storage unavailable — keep session data in memory */
+      return 'failed'
     }
   }
 }

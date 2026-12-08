@@ -1,29 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, CloudFog, Download, MapPin, Pause, Play, Sparkles, Sunrise } from 'lucide-react'
+import { ArrowLeft, CloudFog, Download, Bookmark, Pause, Play, Sparkles, Sunrise } from 'lucide-react'
 import LivingPostcardCanvas from './LivingPostcardCanvas'
 import { engine, scaleNotesByName, VIBE_ATMOS, type AtmosId, type ColorMusic } from '../utils/synesthesia'
+import { sharedMemoryUrl } from '../utils/memory'
 import { renderPostcard, downloadPostcard } from '../utils/postcard'
-import { MAJORS, VIBES, arrangementTempo, majorById, scaleLabel, vibeById, zoneById, type EchoPin, type MajorId, type MemoryCard, type VibeId } from '../data/echoes'
+import { MAJORS, VIBES, arrangementTempo, majorById, scaleLabel, vibeById, zoneById, type SaveResult, type MajorId, type MemoryCard, type VibeId } from '../data/echoes'
 
 interface KeepsakeProps {
   card: MemoryCard
   img: HTMLImageElement | null
   lang: 'zh' | 'en'
   onClose: () => void
-  onPinToMap: (pin: EchoPin, card: MemoryCard) => void
+  onViewPalace: () => void
+  returnToPalace: boolean
   onPerspectiveChange: (major: MajorId, vibe: VibeId) => void
-  onSaveArchive: (card: MemoryCard) => void
+  onSaveMemory: (card: MemoryCard) => SaveResult
 }
 
-export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, onSaveArchive, onPerspectiveChange }: KeepsakeProps) {
+export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace, returnToPalace, onSaveMemory, onPerspectiveChange }: KeepsakeProps) {
   const [playing, setPlaying] = useState(true)
-  const [atmos, setAtmos] = useState(() => atmosphereFor(card.vibe))
+  const [atmos, setAtmos] = useState(() => atmosphereFor(card.vibe, card.atmospheres))
   const announced = useRef(false)
   const audioSession = useRef<{ playing: boolean; atmos: Record<AtmosId, boolean> } | null>(null)
   const [note, setNote] = useState(card.note)
   const [hometown, setHometown] = useState(card.hometown)
-  const [saved, setSaved] = useState(false)
-  const [pinned, setPinned] = useState(false)
+  const [saved, setSaved] = useState<SaveResult | null>(null)
+  const [copied, setCopied] = useState(false)
   const [hasPlayed, setHasPlayed] = useState(false)
 
   const music: ColorMusic = useMemo(
@@ -73,7 +75,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   const changePerspective = (nextMajor: MajorId, nextVibe: VibeId) => {
     if (nextMajor === card.major && nextVibe === card.vibe) return
     if (nextVibe !== card.vibe) setAtmos(atmosphereFor(nextVibe))
-    setSaved(false)
+    setSaved(null)
     onPerspectiveChange(nextMajor, nextVibe)
   }
 
@@ -98,62 +100,36 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
     const next = !session.atmos[id]
     session.atmos = { ...session.atmos, [id]: next }
     setAtmos(session.atmos)
+    setSaved(null)
     void engine.unlock().then(() => {
       if (audioSession.current === session && session.atmos[id] === next) engine.setAtmosphere(id, next)
     })
   }
 
-  const updatedCard = (): MemoryCard => ({ ...card, note: note.trim(), hometown: hometown.trim() })
+  const updatedCard = (): MemoryCard => ({ ...card, note: note.trim(), hometown: hometown.trim(), atmospheres: (Object.keys(atmos) as AtmosId[]).filter((id) => atmos[id]) })
 
   const savePng = () => {
     const c = updatedCard()
     const png = renderPostcard(c, img, lang)
     const filename = `sigs-fieldnote-${card.scaleName.replace(/\s/g, '')}-${new Date(card.createdAt).toISOString().slice(0, 10)}.png`
-    const confirmSaved = () => {
-      setSaved(true)
-      window.setTimeout(() => setSaved(false), 2400)
-    }
     void (async () => {
       try {
-        // iOS-proof path: share sheet when a PNG file can be shared on touch devices
         const blob = await (await fetch(png)).blob()
         const file = new File([blob], filename, { type: 'image/png' })
-        const isTouch = typeof window !== 'undefined' && 'ontouchstart' in window
-        if (isTouch && navigator.canShare?.({ files: [file] })) {
+        if ('ontouchstart' in window && navigator.canShare?.({ files: [file] })) {
           await navigator.share({ files: [file], title: '清深拾光' })
-          onSaveArchive(c)
-          confirmSaved()
           return
         }
-      } catch {
-        /* share unavailable/cancelled — fall through to classic download */
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
       }
       downloadPostcard(png, filename)
-      onSaveArchive(c)
-      confirmSaved()
     })()
   }
 
-  const pinToMap = () => {
-    const c = updatedCard()
-    const pin: EchoPin = {
-      id: `user-${c.id}`,
-      name: lang === 'zh' ? '我 · 拾光者' : 'Me · Field-Noter',
-      hometown: hometown.trim(),
-      major: c.major,
-      zone: c.zone,
-      note: c.note || (lang === 'zh' ? '（这条频率还没有留言）' : '(this frequency is still blank)'),
-      culturalCN: `${zone.cn}·${major.cn}：${vibe.cn}的${scaleLabel(card.scaleName)}，在这里留下了一段校园声景。`,
-      culturalEN: `${zone.en} · ${major.en}: a ${vibe.en} moment at ${scaleLabel(card.scaleName)}, a soundscape inspired by this campus scene.`,
-      palette: c.palette,
-      scaleName: c.scaleName,
-      bpm: tempo,
-      thumb: c.thumb,
-      createdAt: c.createdAt,
-      user: true,
-    }
-    setPinned(true)
-    onPinToMap(pin, c)
+  const shareUrl = sharedMemoryUrl(updatedCard())
+  const save = () => {
+    if (!card.legacyPreview) setSaved(onSaveMemory(updatedCard()))
   }
 
   const pluck = (degree: number, velocity: number) => {
@@ -190,7 +166,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
           className="tactile absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/35 px-3 py-1.5 text-[11px] text-white backdrop-blur-sm"
         >
           <ArrowLeft size={13} />
-          {t('返回炼金室', 'Studio')}
+          {returnToPalace ? t('返回记忆宫殿', 'Memory Palace') : t('返回炼金室', 'Studio')}
         </button>
         <div className="absolute right-3 top-3 rounded-full bg-black/35 px-3 py-1.5 font-mono text-[10px] tabular-nums text-white backdrop-blur-sm">
           {scaleLabel(card.scaleName)} · {tempo} BPM
@@ -266,50 +242,43 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
         <div className="mt-3 space-y-2">
           <input
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => { setNote(e.target.value); setSaved(null) }}
             maxLength={48}
             placeholder={t('写下一句此刻…', 'One line for this moment…')}
             className="w-full rounded-xl border border-cardline bg-white px-3.5 py-2.5 font-serif text-[13px] outline-none placeholder:text-muted/60 focus:border-accent"
           />
           <input
             value={hometown}
-            onChange={(e) => setHometown(e.target.value)}
+            onChange={(e) => { setHometown(e.target.value); setSaved(null) }}
             maxLength={24}
             placeholder={t('家乡（可选）', 'Hometown (optional)')}
             className="w-full rounded-xl border border-cardline bg-white px-3.5 py-2.5 font-mono text-[12px] outline-none placeholder:text-muted/60 focus:border-accent"
           />
         </div>
 
-        {/* actions */}
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button
-            onClick={pinToMap}
-            className={`tactile flex items-center justify-center gap-1.5 rounded-xl py-3 text-[12px] font-semibold ${
-              pinned ? 'border border-heritage bg-[#F5EAF7] text-heritage' : 'bg-heritage text-white'
-            }`}
-          >
-            <MapPin size={14} />
-            {pinned ? t('已投递声景地图', 'Pinned to Echo Map') : t('投递到清深声景地图', 'Pin to Echo Map')}
-          </button>
-          <button
-            onClick={savePng}
-            className={`tactile flex items-center justify-center gap-1.5 rounded-xl py-3 text-[12px] font-semibold ${
-              saved ? 'border border-[#3E7A4E] bg-[#EDF5EE] text-[#3E7A4E]' : 'bg-accent text-white'
-            }`}
-          >
-            <Download size={14} />
-            {saved ? t('已保存到相册手账', 'Saved & archived') : t('保存高清明信片', 'Save Postcard PNG')}
-          </button>
+        <div className="mt-4 grid gap-2">
+          {!card.legacyPreview && <button onClick={save} className="tactile flex items-center justify-center gap-2 rounded-xl bg-heritage px-3 py-3 text-sm font-semibold text-white">
+            <Bookmark size={16} />{t('保存这段会响的记忆', 'Save living memory')}
+          </button>}
+          {saved && <p role="status" className="text-sm text-muted">
+            {saved === 'failed' ? t('无法写入此浏览器。请保留此页并重试。', 'Could not write to this browser. Keep this view open and try again.')
+              : saved === 'thumbnails' ? t('记忆已保存。空间不足，照片以缩略图保存。', 'Memory saved with smaller photos because browser storage is full.')
+              : t('记忆已保存至此浏览器。', 'Memory saved in this browser.')}
+          </p>}
+          {saved && saved !== 'failed' && <button onClick={onViewPalace} className="text-left text-sm font-semibold text-heritage">{t('在记忆宫殿中查看', 'View in Memory Palace')}</button>}
+          <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1 text-sm text-muted">
+            {img && <button onClick={savePng} className="flex min-h-10 items-center gap-2"><Download size={14} />{t('下载明信片 PNG', 'Download postcard PNG')}</button>}
+            {shareUrl && <button onClick={() => void navigator.clipboard?.writeText(shareUrl).then(() => setCopied(true), () => setCopied(false))} className="min-h-10 text-heritage">{copied ? t('已复制链接', 'Link copied') : t('复制预设声景链接', 'Copy preset soundscape link')}</button>}
+          </div>
+          {shareUrl && <input aria-label={t('预设声景链接', 'Preset soundscape link')} className="w-full rounded-lg border border-cardline px-2 py-2 text-xs" value={shareUrl} readOnly onFocus={(event) => event.target.select()} />}
+          {card.legacyPreview && <p className="text-xs text-muted">{t('旧地图只保留了此记忆的部分声音设置。', 'This older map entry has only part of its original sound recipe.')}</p>}
         </div>
-        <p className="mt-2 text-center font-mono text-[10px] tracking-[0.16em] text-muted">
-          {t('明信片保存在此浏览器的手账中。', 'Postcards are archived in this browser.')}
-        </p>
       </div>
     </div>
   )
 }
 
-function atmosphereFor(vibe: VibeId): Record<AtmosId, boolean> {
-  const layers = VIBE_ATMOS[vibe]
+function atmosphereFor(vibe: VibeId, saved?: AtmosId[]): Record<AtmosId, boolean> {
+  const layers = saved ?? VIBE_ATMOS[vibe]
   return { mist: layers.includes('mist'), golden: layers.includes('golden'), rain: layers.includes('rain') }
 }

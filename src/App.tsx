@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Aperture, Languages, Map, NotebookText } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Aperture, Languages, NotebookText } from 'lucide-react'
 import CaptureTab, { type CaptureDraftInput } from './components/CaptureTab'
 import LivingKeepsake from './components/LivingKeepsake'
-import EchoMapTab from './components/EchoMapTab'
-import ArchiveTab from './components/ArchiveTab'
+import type { Study } from './components/PalaceStudies'
+import MemoryPalace from './components/MemoryPalace'
+import { loadMemoryPhoto, readSharedMemory } from './utils/memory'
 import { engine, analyzePhoto } from './utils/synesthesia'
 import { makeThumb } from './utils/postcard'
-import { SEED_ECHOES, loadArchive, saveArchive, type EchoPin, type MajorId, type MemoryCard, type VibeId } from './data/echoes'
+import { loadArchive, saveArchive, type EchoPin, type MajorId, type MemoryCard, type VibeId, type ZoneId } from './data/echoes'
 
-type Tab = 'capture' | 'map' | 'archive'
+type Tab = 'capture' | 'palace'
 
 interface Keepsake {
   card: MemoryCard
   img: HTMLImageElement | null
+  origin: Tab
 }
 
 export default function App() {
@@ -25,17 +27,42 @@ export default function App() {
   })
   const [major, setMajor] = useState<MajorId>('ai')
   const [vibe, setVibe] = useState<VibeId>('focus')
-  const [tab, setTab] = useState<Tab>('capture')
+  const [studyMode] = useState(() => new URLSearchParams(location.search).has('studies'))
+  const [shared, setShared] = useState(readSharedMemory)
+  const [tab, setTab] = useState<Tab>(studyMode || shared ? 'palace' : 'capture')
+  const [zone, setZone] = useState<ZoneId | null>(null)
+  const [notice, setNotice] = useState<'photo' | 'storage' | null>(null)
+  const [opening, setOpening] = useState(false)
+  const openRequest = useRef(0)
+  const palaceScroll = useRef(0)
+  const studyPreference = useRef<{ study: Study; examples: boolean }>({ study: 'diorama', examples: studyMode })
+  const savedPulse = useRef(0)
+  const [highlightZone, setHighlightZone] = useState<ZoneId | null>(null)
   const [cards, setCards] = useState<MemoryCard[]>([])
   const [userPins, setUserPins] = useState<EchoPin[]>([])
   const [keepsake, setKeepsake] = useState<Keepsake | null>(null)
-  const [highlightId, setHighlightId] = useState<string | null>(null)
 
   // hydrate archive from localStorage
   useEffect(() => {
     const store = loadArchive()
     setCards(store.cards)
     setUserPins(store.pins)
+  }, [])
+
+  useEffect(() => {
+    const readLink = () => {
+      const memory = readSharedMemory()
+      setShared(memory)
+      if (!memory) return
+      openRequest.current++
+      engine.stopJourney()
+      setOpening(false)
+      setNotice(null)
+      setKeepsake(null)
+      setTab('palace')
+    }
+    window.addEventListener('hashchange', readLink)
+    return () => window.removeEventListener('hashchange', readLink)
   }, [])
 
   // autoplay unlock on any first gesture
@@ -45,17 +72,11 @@ export default function App() {
     return () => window.removeEventListener('pointerdown', unlock)
   }, [])
 
-  const persist = useCallback((nextCards: MemoryCard[], nextPins: EchoPin[]) => {
-    saveArchive(nextCards, nextPins)
-    setCards(nextCards)
-    setUserPins(nextPins)
-  }, [])
-
   const alchemize = (draft: CaptureDraftInput) => {
     const music = analyzePhoto(draft.img)
     const thumb = makeThumb(draft.img)
     const card: MemoryCard = {
-      id: `${Date.now().toString(36)}`,
+      id: crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
       createdAt: Date.now(),
       zone: draft.zone,
       major: draft.major,
@@ -72,62 +93,75 @@ export default function App() {
       ambient: draft.ambient ?? 0.42,
       ambientRecorded: draft.ambient !== null,
     }
-    setKeepsake({ card, img: draft.img })
+    setKeepsake({ card, img: draft.img, origin: 'capture' })
   }
 
   const changePerspective = (nextMajor: MajorId, nextVibe: VibeId) => {
-    setMajor(nextMajor)
-    setVibe(nextVibe)
+    if (keepsake?.origin === 'capture') {
+      setMajor(nextMajor)
+      setVibe(nextVibe)
+    }
     setKeepsake((current) => current && {
       ...current, card: { ...current.card, major: nextMajor, vibe: nextVibe },
     })
   }
 
-  // card travels with the pin so a single persist writes both —
-  // calling saveToArchive separately would race this stale `cards` closure
-  const pinToMap = (pin: EchoPin, card?: MemoryCard) => {
-    const exists = userPins.some((p) => p.id === pin.id)
-    const nextPins = exists ? userPins.map((p) => (p.id === pin.id ? pin : p)) : [...userPins, pin]
-    const nextCards = card
-      ? cards.some((c) => c.id === card.id)
-        ? cards.map((c) => (c.id === card.id ? card : c))
-        : [card, ...cards]
-      : cards
-    persist(nextCards, nextPins)
-    setHighlightId(pin.id)
+  useEffect(() => () => window.clearTimeout(savedPulse.current), [])
+
+  const saveMemory = (card: MemoryCard) => {
+    const next = [card, ...cards.filter((item) => item.id !== card.id)]
+    const result = saveArchive(next, userPins)
+    if (result !== 'failed') {
+      setCards(result === 'thumbnails' ? next.map((entry) => ({ ...entry, photoSrc: entry.thumb })) : next)
+      setZone(card.zone)
+      setHighlightZone(card.zone)
+      window.clearTimeout(savedPulse.current)
+      savedPulse.current = window.setTimeout(() => setHighlightZone(null), 7000)
+    }
+    return result
+  }
+
+  const deleteMemory = (cardId: string) => {
+    const next = cards.filter((card) => card.id !== cardId)
+    const pins = userPins.filter((pin) => pin.id !== cardId && pin.id !== `user-${cardId}`)
+    const result = saveArchive(next, pins)
+    setNotice(result === 'failed' ? 'storage' : null)
+    if (result !== 'failed') {
+      setCards(next)
+      setUserPins(pins)
+    }
+  }
+
+  const openMemory = async (card: MemoryCard) => {
+    const request = ++openRequest.current
+    void engine.unlock()
+    engine.cancelChord()
+    engine.stopJourney()
+    setNotice(null)
+    setOpening(true)
+    const img = await loadMemoryPhoto(card)
+    if (request !== openRequest.current) return
+    setOpening(false)
+    if (!img && !card.legacyPreview) {
+      setNotice('photo')
+      return
+    }
+    setKeepsake({ card, img, origin: 'palace' })
+  }
+
+  const goTo = (next: Tab) => {
+    openRequest.current++
+    setOpening(false)
+    setNotice(null)
+    engine.cancelChord()
+    engine.stopJourney()
     setKeepsake(null)
-    setTab('map')
-    window.setTimeout(() => setHighlightId(null), 5000)
+    setTab(next)
   }
 
-  const saveToArchive = (card: MemoryCard) => {
-    const next = cards.some((c) => c.id === card.id) ? cards.map((c) => (c.id === card.id ? card : c)) : [card, ...cards]
-    persist(next, userPins)
-  }
-
-  const deleteCard = (cardId: string) => {
-    persist(
-      cards.filter((c) => c.id !== cardId),
-      userPins.filter((p) => p.id !== `user-${cardId}`),
-    )
-  }
-
-  const deletePin = (pinId: string) => {
-    const nextPins = userPins.filter((p) => p.id !== pinId)
-    // the echo's sibling postcard shares the id without the `user-` prefix
-    const cardId = pinId.replace(/^user-/, '')
-    persist(
-      cards.filter((c) => c.id !== cardId),
-      nextPins,
-    )
-  }
-
-  const allPins = [...SEED_ECHOES, ...userPins]
-
-  const tabs: { id: Tab; cn: string; en: string; icon: typeof Aperture }[] = [
-    { id: 'capture', cn: '捕捉', en: 'Capture', icon: Aperture },
-    { id: 'map', cn: '漫游', en: 'Echo Map', icon: Map },
-    { id: 'archive', cn: '手账', en: 'My Archive', icon: NotebookText },
+  const tabs = [
+    { id: 'capture' as const, cn: '捕捉', en: 'Capture', icon: Aperture },
+    { id: 'palace' as const, cn: '记忆宫殿', en: 'Memory Palace', icon: NotebookText },
   ]
 
   const navigation = (desktop: boolean) => (
@@ -135,11 +169,7 @@ export default function App() {
       ? 'hidden items-center gap-7 lg:flex'
       : 'flex shrink-0 border-t border-cardline bg-paper pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 lg:hidden'}>
       {tabs.map(({ id, cn, en, icon: Icon }) => (
-        <button key={id} aria-current={tab === id && !keepsake ? 'page' : undefined} onClick={() => {
-          if (tab !== id || keepsake) engine.cancelChord()
-          setKeepsake(null)
-          setTab(id)
-        }} className={`tactile flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] lg:flex-row lg:gap-2 lg:whitespace-nowrap lg:border-b-2 lg:px-1 lg:py-3 lg:text-sm ${tab === id && !keepsake ? 'border-heritage font-semibold text-heritage' : 'border-transparent text-muted'}`}>
+        <button key={id} aria-current={tab === id && !keepsake ? 'page' : undefined} onClick={() => goTo(id)} className={`tactile flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] lg:flex-row lg:gap-2 lg:whitespace-nowrap lg:border-b-2 lg:px-1 lg:py-3 lg:text-sm ${tab === id && !keepsake ? 'border-heritage font-semibold text-heritage' : 'border-transparent text-muted'}`}>
           <Icon size={17} />
           {lang === 'zh' ? cn : en}
         </button>
@@ -179,20 +209,23 @@ export default function App() {
         </div>
         {keepsake ? (
           <LivingKeepsake
+            key={keepsake.card.id}
             card={keepsake.card}
             img={keepsake.img}
             lang={lang}
-            onClose={() => setKeepsake(null)}
-            onPinToMap={pinToMap}
-            onSaveArchive={saveToArchive}
+            returnToPalace={keepsake.origin === 'palace'}
+            onClose={() => goTo(keepsake.origin)}
+            onViewPalace={() => goTo('palace')}
+            onSaveMemory={saveMemory}
             onPerspectiveChange={changePerspective}
           />
-        ) : tab !== 'capture' ? (
-          <div className="mx-auto h-full max-w-[920px]">
-            {tab === 'map'
-              ? <EchoMapTab lang={lang} pins={allPins} highlightId={highlightId} onDeletePin={deletePin} />
-              : <ArchiveTab lang={lang} cards={cards} onDelete={deleteCard} />}
-          </div>
+        ) : tab === 'palace' ? (
+          <MemoryPalace
+            lang={lang} cards={cards} pins={userPins} selectedZone={zone} onSelectZone={setZone}
+            highlightZone={highlightZone} scroll={palaceScroll} studyPreference={studyPreference} onCapture={() => goTo('capture')}
+            onOpen={openMemory} onDelete={deleteMemory} studyMode={studyMode} shared={shared}
+            opening={opening} notice={notice}
+          />
         ) : null}
       </main>
       {!keepsake && navigation(false)}

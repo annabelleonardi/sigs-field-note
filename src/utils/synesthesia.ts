@@ -1,3 +1,4 @@
+import type { JourneyPlan } from './journey'
 /**
  * synesthesia.ts — Studio-grade Web Audio DSP + photo→music mapping.
  *
@@ -288,6 +289,7 @@ class SynesthesiaEngine {
   private hasPerformanceProfile = false
   private bpm = 72
   private chordTimers: number[] = []
+  private journey: { output?: GainNode; timer?: number; sources: AudioBufferSourceNode[] } | null = null
   private ambientTimer: number | null = null
   private ambientGain: GainNode | null = null
   private sampleBuffers: Partial<Record<InstrumentId, { midi: number; buf: AudioBuffer }[]>> = {}
@@ -397,6 +399,7 @@ class SynesthesiaEngine {
   }
 
   configure(music: ColorMusic, timbre: Timbre, arrangement?: Arrangement): void {
+    this.stopJourney()
     this.cancelChord()
     this.notes = music.scaleNotes
     this.scaleName = music.scaleName
@@ -447,7 +450,7 @@ class SynesthesiaEngine {
   }
 
   /** Pitch-shift the nearest sample to the target MIDI note; velocity-scaled. */
-  private playSample(id: InstrumentId, midi: number, velocity: number, t: number, out = this.chimeBus!): void {
+  private playSample(id: InstrumentId, midi: number, velocity: number, t: number, out = this.chimeBus!): AudioBufferSourceNode | undefined {
     const set = this.sampleBuffers[id]
     if (!set || !this.ctx) return
     const nearest = set.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a))
@@ -468,6 +471,7 @@ class SynesthesiaEngine {
     g.connect(out)
     src.start(t)
     src.stop(t + dur)
+    return src
   }
 
   /* ---------------------------------------------------------------- voices */
@@ -769,6 +773,64 @@ class SynesthesiaEngine {
     // Schedule ahead on the audio clock so timer jitter doesn't shift the beat.
     this.ambientTimer = window.setTimeout(() => this.playAmbientBar(out, bar + 1, next),
       Math.max(0, (next - now - 0.15) * 1000))
+  }
+
+  async playJourney(plan: JourneyPlan, onChapter: (index: number) => void, onEnd: () => void): Promise<void> {
+    this.stopJourney()
+    this.stopAmbient()
+    this.cancelChord()
+    if (!plan.chapters.length) return
+    const session: NonNullable<SynesthesiaEngine['journey']> = { sources: [] }
+    this.journey = session
+    try {
+      await this.unlock()
+      await Promise.all([this.loadInstrument('piano'), ...plan.chapters.map((card) => this.loadInstrument(TIMBRE_INSTRUMENT[card.major]))])
+      if (this.journey !== session) return
+      const ctx = this.ctx!
+      const out = ctx.createGain()
+      // Match the perceived level of the diary mix while keeping its soft note attacks.
+      out.gain.value = 6.5
+      out.connect(this.padBus!)
+      session.output = out
+      const start = ctx.currentTime + 0.12
+      const beatLength = 60 / plan.tempo
+      for (const note of plan.notes) {
+        const instrument = note.voice === 'backing' ? 'piano' : TIMBRE_INSTRUMENT[note.voice]
+        const source = this.playSample(this.sampleBuffers[instrument] ? instrument : 'piano', note.midi, note.velocity, start + note.beat * beatLength, out)
+        if (source) session.sources.push(source)
+      }
+      if (!session.sources.length) throw new Error('Journey samples unavailable')
+      const duration = plan.chapters.length * plan.beatsPerChapter * beatLength
+      let last = -1
+      session.timer = window.setInterval(() => {
+        const elapsed = ctx.currentTime - start
+        if (elapsed >= duration + 1.25) {
+          this.stopJourney()
+          onEnd()
+        } else if (elapsed >= 0) {
+          const chapter = Math.min(plan.chapters.length - 1, Math.floor(elapsed / (plan.beatsPerChapter * beatLength)))
+          if (chapter !== last) onChapter(last = chapter)
+        }
+      }, 80)
+    } catch (error) {
+      if (this.journey !== session) return
+      this.stopJourney()
+      throw error
+    }
+  }
+
+  stopJourney(): void {
+    const session = this.journey
+    if (!session) return
+    this.journey = null
+    window.clearInterval(session.timer)
+    const now = this.ctx?.currentTime ?? 0
+    session.output?.gain.setTargetAtTime(0, now, 0.035)
+    session.sources.forEach((source) => {
+      // Ended sources accept a replacement stop time without restarting.
+      source.stop(now + 0.16)
+    })
+    window.setTimeout(() => session.output?.disconnect(), 180)
   }
 
   /* --------------------------------------------------- atmosphere layers */
