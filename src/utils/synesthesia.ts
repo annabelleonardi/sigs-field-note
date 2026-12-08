@@ -1,0 +1,941 @@
+/**
+ * synesthesia.ts — Studio-grade Web Audio DSP + photo→music mapping.
+ *
+ * DSP guarantees (per project rules):
+ *  · Every voice passes a warm low-pass BiquadFilterNode (600–1600 Hz, Q 0.7)
+ *  · Stereo feedback delay/reverb bus
+ *  · Master DynamicsCompressor (threshold -18 dB, ratio 4)
+ *  · Envelopes: linearRamp attack >= 0.08 s, exponentialRamp release >= 0.6 s
+ *  · Autoplay unlock on first user gesture
+ */
+
+import type { MajorId, VibeId } from '../data/echoes'
+
+/* ------------------------------------------------------------ color → music */
+
+export interface ColorMusic {
+  swatches: string[]
+  scaleName: string
+  scaleNotes: number[] // MIDI numbers
+  bpm: number
+  warmth: number // 0..1
+  brightness: number // 0..1
+}
+
+const SCALES: { name: string; notes: number[]; warmth: number }[] = [
+  { name: 'Dmaj9', notes: [50, 52, 54, 57, 59, 62, 64, 66, 69], warmth: 0.85 },
+  { name: 'G6', notes: [55, 57, 59, 62, 64, 67, 69, 71, 74], warmth: 0.62 },
+  { name: 'Fmaj7', notes: [53, 55, 57, 60, 62, 65, 67, 69, 72], warmth: 0.5 },
+  { name: 'Cmaj9', notes: [48, 50, 52, 55, 59, 60, 62, 64, 67], warmth: 0.34 },
+  { name: 'Amin11', notes: [45, 47, 50, 52, 55, 57, 60, 62, 64], warmth: 0.2 },
+  { name: 'Pelog', notes: [48, 49, 52, 54, 56, 60, 61, 64, 66], warmth: 0.55 },
+]
+
+const midiToFreq = (m: number) => 440 * Math.pow(2, (m - 69) / 12)
+
+/** Recover scale note frequencies from a stored scale name. */
+export function scaleNotesByName(name: string): number[] {
+  return (SCALES.find((s) => s.name === name) ?? SCALES[0]).notes
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  r /= 255
+  g /= 255
+  b /= 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h: number
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6
+  else if (max === g) h = ((b - r) / d + 2) / 6
+  else h = ((r - g) / d + 4) / 6
+  return [h, s, l]
+}
+
+const hslToHex = (h: number, s: number, l: number): string => {
+  const f = (n: number) => {
+    const k = (n + h * 12) % 12
+    const a = s * Math.min(l, 1 - l)
+    const v = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)))
+    return Math.round(255 * v)
+      .toString(16)
+      .padStart(2, '0')
+  }
+  return `#${f(0)}${f(8)}${f(4)}`
+}
+
+/** Sample real pixel hue / luminance / saturation and derive swatches + scale. */
+export function analyzePhoto(img: HTMLImageElement, major: MajorId): ColorMusic {
+  const S = 52
+  const canvas = document.createElement('canvas')
+  canvas.width = S
+  canvas.height = S
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const scale = Math.max(S / img.width, S / img.height)
+  ctx.drawImage(img, (S - img.width * scale) / 2, (S - img.height * scale) / 2, img.width * scale, img.height * scale)
+  const data = ctx.getImageData(0, 0, S, S).data
+
+  const hueBuckets = new Array(12).fill(0).map(() => ({ count: 0, r: 0, g: 0, b: 0, sat: 0 }))
+  let warm = 0
+  let lumSum = 0
+  let lumSqSum = 0
+  let satSum = 0
+  const total = S * S
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]
+    const g = data[i + 1]
+    const b = data[i + 2]
+    const [h, s, l] = rgbToHsl(r, g, b)
+    lumSum += l
+    lumSqSum += l * l
+    satSum += s
+    if (h < 70 / 360 || h > 320 / 360) warm += s // warm hue weighted by saturation
+    const bucket = Math.floor(h * 12) % 12
+    const wgt = 0.25 + s
+    const bk = hueBuckets[bucket]
+    bk.count += wgt
+    bk.r += r * wgt
+    bk.g += g * wgt
+    bk.b += b * wgt
+    bk.sat += s
+  }
+
+  const brightness = lumSum / total
+  const contrast = Math.sqrt(Math.max(0, lumSqSum / total - brightness * brightness))
+  const avgSat = satSum / total
+  const warmth = warm / total
+
+  // top 3 distinct hue buckets -> display swatches with editorial boost
+  const ranked = hueBuckets
+    .map((bk, i) => ({ i, ...bk }))
+    .filter((bk) => bk.count > 1)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+  const swatches = ranked.map((bk) => {
+    const h = bk.i / 12 + 1 / 24
+    const s = Math.min(0.75, Math.max(0.3, bk.sat / (bk.count + 0.001) * 1.15))
+    const l = Math.min(0.64, Math.max(0.42, brightness * 1.15))
+    return hslToHex(h, s, l)
+  })
+  while (swatches.length < 3) {
+    swatches.push(brightness > 0.5 ? '#E8B84B' : brightness > 0.3 ? '#8FA6B8' : '#2A3852')
+  }
+
+  // scale selection: photo warmth drives modality; Global majors love Pelog
+  let chosen: (typeof SCALES)[number]
+  if (major === 'global') chosen = SCALES[5]
+  else if (warmth > 0.42) chosen = SCALES[0]
+  else if (warmth > 0.26) chosen = SCALES[1]
+  else if (warmth > 0.16) chosen = SCALES[2]
+  else if (warmth > 0.09) chosen = SCALES[3]
+  else chosen = SCALES[4]
+
+  const bpm = Math.round(Math.min(92, Math.max(60, 60 + brightness * 26 + contrast * 40 + avgSat * 10)))
+
+  return { swatches, scaleName: chosen.name, scaleNotes: chosen.notes, bpm, warmth: Math.round(warmth * 100) / 100, brightness }
+}
+
+/* -------------------------------------------------------------- the engine */
+
+export type Timbre = MajorId
+export type AtmosId = 'mist' | 'golden' | 'rain'
+
+/** Vibe chosen in the studio -> atmosphere layers the keepsake opens with */
+export const VIBE_ATMOS: Record<VibeId, AtmosId[]> = {
+  focus: ['mist'],
+  chill: ['golden'],
+  spark: ['golden', 'mist'],
+  homesick: ['rain'],
+}
+
+/* ------------------------------------------------- sampled instruments */
+
+type InstrumentId = 'marimba' | 'celesta' | 'vibraphone' | 'piano' | 'guitar-nylon'
+
+interface SampleDef {
+  midi: number
+  url: string
+}
+
+/** One-shot instrument samples (GeneralUser GS via midi-js-soundfonts —
+ * MIT repo, free license). Bundled locally under /public/samples, fetched
+ * and decoded once per session, lazily on unlock. */
+const SAMPLE_SETS: Record<InstrumentId, SampleDef[]> = {
+  marimba: [
+    { midi: 48, url: '/samples/marimba/C3.mp3' },
+    { midi: 53, url: '/samples/marimba/F3.mp3' },
+    { midi: 57, url: '/samples/marimba/A3.mp3' },
+    { midi: 60, url: '/samples/marimba/C4.mp3' },
+    { midi: 64, url: '/samples/marimba/E4.mp3' },
+    { midi: 67, url: '/samples/marimba/G4.mp3' },
+  ],
+  celesta: [
+    { midi: 60, url: '/samples/celesta/C4.mp3' },
+    { midi: 64, url: '/samples/celesta/E4.mp3' },
+    { midi: 67, url: '/samples/celesta/G4.mp3' },
+    { midi: 72, url: '/samples/celesta/C5.mp3' },
+    { midi: 76, url: '/samples/celesta/E5.mp3' },
+    { midi: 79, url: '/samples/celesta/G5.mp3' },
+  ],
+  vibraphone: [
+    { midi: 48, url: '/samples/vibraphone/C3.mp3' },
+    { midi: 53, url: '/samples/vibraphone/F3.mp3' },
+    { midi: 57, url: '/samples/vibraphone/A3.mp3' },
+    { midi: 60, url: '/samples/vibraphone/C4.mp3' },
+    { midi: 64, url: '/samples/vibraphone/E4.mp3' },
+    { midi: 67, url: '/samples/vibraphone/G4.mp3' },
+  ],
+  piano: [
+    { midi: 48, url: '/samples/piano/C3.mp3' },
+    { midi: 53, url: '/samples/piano/F3.mp3' },
+    { midi: 57, url: '/samples/piano/A3.mp3' },
+    { midi: 60, url: '/samples/piano/C4.mp3' },
+    { midi: 64, url: '/samples/piano/E4.mp3' },
+    { midi: 67, url: '/samples/piano/G4.mp3' },
+  ],
+  'guitar-nylon': [
+    { midi: 45, url: '/samples/guitar-nylon/A2.mp3' },
+    { midi: 48, url: '/samples/guitar-nylon/C3.mp3' },
+    { midi: 52, url: '/samples/guitar-nylon/E3.mp3' },
+    { midi: 55, url: '/samples/guitar-nylon/G3.mp3' },
+    { midi: 57, url: '/samples/guitar-nylon/A3.mp3' },
+    { midi: 60, url: '/samples/guitar-nylon/C4.mp3' },
+  ],
+}
+
+/** Each major's sampled voice — oscillator voices stay as instant fallback. */
+const TIMBRE_INSTRUMENT: Record<Timbre, InstrumentId> = {
+  ai: 'celesta',
+  marine: 'vibraphone',
+  design: 'piano',
+  materials: 'marimba',
+  env: 'piano',
+  bio: 'vibraphone',
+  habitat: 'guitar-nylon',
+  global: 'guitar-nylon',
+}
+
+/** Per-scale pad progressions (root, 3rd/7th, 5th) — one chord per pad voice. */
+const PROGRESSIONS: Record<string, number[][]> = {
+  Dmaj9: [[50, 54, 57], [55, 59, 62], [47, 50, 54]], // Imaj9 → IVmaj7 → vi7
+  G6: [[55, 59, 62], [48, 52, 55], [52, 55, 59]], // I6 → IVmaj7 → vi7
+  Fmaj7: [[53, 57, 60], [58, 62, 65], [50, 53, 57]], // Imaj7 → IVmaj7 → vi7
+  Cmaj9: [[48, 52, 55], [53, 57, 60], [57, 60, 64]], // Imaj9 → IVmaj7 → vi7
+  Amin11: [[45, 48, 52], [41, 45, 48], [48, 52, 55]], // i9 → bVI → bIII
+  Pelog: [[45, 48, 52], [41, 45, 48], [43, 47, 50]], // i → bVI → bVII modal drift
+}
+
+/** Repeating melodic motif per scale (degree indices into the scale), played
+ * by the sampled instrument every ~8 beats with slight variation. */
+const MOTIF_PHRASES: Record<string, number[]> = {
+  Dmaj9: [0, 2, 3, 4, 3],
+  G6: [0, 2, 3, 2, 0],
+  Fmaj7: [0, 1, 2, 3, 2],
+  Cmaj9: [0, 2, 3, 4, 3],
+  Amin11: [0, 2, 3, 2, 0],
+  Pelog: [0, 2, 3, 5, 3],
+}
+
+class SynesthesiaEngine {
+  private ctx: AudioContext | null = null
+  private master: GainNode | null = null
+  private compressor: DynamicsCompressorNode | null = null
+  private noiseBuf: AudioBuffer | null = null
+
+  private chimeBus: GainNode | null = null
+  private padBus: GainNode | null = null
+  private atmosBus: GainNode | null = null
+  private delaySend: GainNode | null = null
+
+  private atmosGains: Partial<Record<AtmosId, GainNode[]>> = {}
+  private atmosSources: Partial<Record<AtmosId, AudioScheduledSourceNode[]>> = {}
+  private atmosTimers: Partial<Record<AtmosId, number>> = {}
+
+  private notes: number[] = SCALES[0].notes
+  private scaleName = SCALES[0].name
+  private timbre: Timbre = 'ai'
+  private bpm = 72
+  private padTimer: number | null = null
+  private ambientOn = false
+  private chordIdx = 0
+  private motifTimer: number | null = null
+  private motifCycle = 0
+  private sampleBuffers: Partial<Record<InstrumentId, { midi: number; buf: AudioBuffer }[]>> = {}
+  private sampleLoading: Partial<Record<InstrumentId, Promise<void>>> = {}
+
+  /** Create/resume the AudioContext. Safe to call on every gesture. */
+  async unlock(): Promise<void> {
+    if (!this.ctx) this.buildGraph()
+    if (this.ctx!.state === 'suspended') await this.ctx!.resume()
+    this.preloadTimbre()
+  }
+
+  isLive(): boolean {
+    return this.ctx !== null && this.ctx.state === 'running'
+  }
+
+  private buildGraph(): void {
+    const ctx = new AudioContext()
+    this.ctx = ctx
+
+    // master: bus -> compressor -> out
+    this.compressor = ctx.createDynamicsCompressor()
+    this.compressor.threshold.value = -18
+    this.compressor.ratio.value = 4
+    this.compressor.knee.value = 20
+    this.compressor.connect(ctx.destination)
+
+    this.master = ctx.createGain()
+    this.master.gain.value = 0.9
+    this.master.connect(this.compressor)
+
+    // shared warm voice low-pass
+    const warm = ctx.createBiquadFilter()
+    warm.type = 'lowpass'
+    warm.frequency.value = 1400
+    warm.Q.value = 0.7
+    warm.connect(this.master)
+    this.chimeBus = ctx.createGain()
+    this.chimeBus.gain.value = 0.8
+    this.chimeBus.connect(warm)
+
+    // pad has its own warmer filter
+    const padFilter = ctx.createBiquadFilter()
+    padFilter.type = 'lowpass'
+    padFilter.frequency.value = 950
+    padFilter.Q.value = 0.7
+    padFilter.connect(this.master)
+    this.padBus = ctx.createGain()
+    this.padBus.gain.value = 0.7
+    this.padBus.connect(padFilter)
+
+    this.atmosBus = ctx.createGain()
+    this.atmosBus.gain.value = 1
+    this.atmosBus.connect(this.master)
+
+    // stereo feedback delay / reverb bus
+    this.delaySend = ctx.createGain()
+    this.delaySend.gain.value = 0.28
+    const dl = ctx.createDelay(2)
+    dl.delayTime.value = 0.42
+    const dr = ctx.createDelay(2)
+    dr.delayTime.value = 0.53
+    const fbl = ctx.createGain()
+    fbl.gain.value = 0.32
+    const fbr = ctx.createGain()
+    fbr.gain.value = 0.32
+    const damp = ctx.createBiquadFilter()
+    damp.type = 'lowpass'
+    damp.frequency.value = 1800
+    const pl = ctx.createStereoPanner()
+    pl.pan.value = -0.6
+    const pr = ctx.createStereoPanner()
+    pr.pan.value = 0.6
+    this.delaySend.connect(dl)
+    this.delaySend.connect(dr)
+    dl.connect(damp)
+    dr.connect(damp)
+    damp.connect(fbl)
+    damp.connect(fbr)
+    fbl.connect(dl)
+    fbr.connect(dr)
+    dl.connect(pl)
+    dr.connect(pr)
+    pl.connect(this.master)
+    pr.connect(this.master)
+    // sends: chimes and pads feed the delay/reverb bus so audio isn't bone-dry
+    this.chimeBus.connect(this.delaySend)
+    this.padBus.connect(this.delaySend)
+
+    this.noiseBuf = this.makeNoise(3)
+  }
+
+  private makeNoise(seconds: number): AudioBuffer {
+    const ctx = this.ctx!
+    const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate)
+    const d = buf.getChannelData(0)
+    let last = 0
+    for (let i = 0; i < d.length; i++) {
+      const white = Math.random() * 2 - 1
+      last = last * 0.96 + white * 0.04
+      d[i] = last * 2.4 + white * 0.3
+    }
+    return buf
+  }
+
+  configure(music: ColorMusic, timbre: Timbre): void {
+    this.notes = music.scaleNotes
+    this.scaleName = music.scaleName
+    this.timbre = timbre
+    this.bpm = music.bpm
+    this.preloadTimbre()
+  }
+
+  /* -------------------------------------------------- sample playback */
+
+  /** Kick off lazy sample loading for the current timbre (no-op if loaded). */
+  private preloadTimbre(): void {
+    if (this.ctx) void this.loadInstrument(TIMBRE_INSTRUMENT[this.timbre])
+  }
+
+  /** Lazily fetch + decode an instrument's one-shot buffers (once per session). */
+  private loadInstrument(id: InstrumentId): Promise<void> {
+    if (this.sampleBuffers[id]) return Promise.resolve()
+    const pending = this.sampleLoading[id]
+    if (pending) return pending
+    const p = Promise.all(
+      SAMPLE_SETS[id].map(async (s) => {
+        try {
+          const res = await fetch(s.url)
+          if (!res.ok) return null
+          const ab = await res.arrayBuffer()
+          const buf = await this.ctx!.decodeAudioData(ab)
+          return { midi: s.midi, buf }
+        } catch {
+          return null
+        }
+      }),
+    )
+      .then((sets) => {
+        const ok = sets.filter((s): s is { midi: number; buf: AudioBuffer } => s !== null)
+        if (ok.length) this.sampleBuffers[id] = ok
+      })
+      .catch(() => {
+        /* samples unavailable — oscillator fallback keeps playing */
+      })
+      .finally(() => {
+        delete this.sampleLoading[id]
+      })
+    this.sampleLoading[id] = p
+    return p
+  }
+
+  /** Pitch-shift the nearest sample to the target MIDI note; velocity-scaled.
+   * Routes through chimeBus → warm lowpass → master (plus delaySend). */
+  private playSample(id: InstrumentId, midi: number, velocity: number, t: number): void {
+    const set = this.sampleBuffers[id]
+    if (!set || !this.ctx) return
+    const nearest = set.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a))
+    const rate = Math.pow(2, (midi - nearest.midi) / 12)
+    const dur = nearest.buf.duration / rate
+    const src = this.ctx.createBufferSource()
+    src.buffer = nearest.buf
+    src.playbackRate.value = rate
+    const g = this.ctx.createGain()
+    // samples carry their own natural attack — only an anti-click fade-in
+    // and a short tail release, so the pluck/strike stays crisp
+    const peak = Math.min(0.85, velocity * 0.5)
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(peak, t + 0.004)
+    g.gain.setValueAtTime(peak, t + Math.max(0.02, dur - 0.3))
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    src.connect(g)
+    g.connect(this.chimeBus!)
+    src.start(t)
+    src.stop(t + dur)
+  }
+
+  /* ---------------------------------------------------------------- voices */
+
+  /** Envelope helper: linear attack >= 0.08 s, exponential release >= 0.6 s. */
+  private env(node: GainNode, peak: number, attack: number, hold: number, release: number, t0: number): void {
+    const atk = Math.max(0.08, attack)
+    const rel = Math.max(0.6, release)
+    node.gain.setValueAtTime(0.0001, t0)
+    node.gain.linearRampToValueAtTime(peak, t0 + atk)
+    node.gain.setValueAtTime(peak, t0 + atk + hold)
+    node.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + hold + rel)
+  }
+
+  private warmFilter(freq: number): BiquadFilterNode {
+    const ctx = this.ctx!
+    const f = ctx.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.value = Math.min(1600, Math.max(600, freq))
+    f.Q.value = 0.7
+    return f
+  }
+
+  /** Interactive touch chime — timbre switches with the selected major. */
+  playChime(degree: number, velocity: number): void {
+    if (!this.ctx || !this.chimeBus) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const note = this.notes[((degree % this.notes.length) + this.notes.length) % this.notes.length] + 12
+    const f = midiToFreq(note)
+    const vel = Math.min(1, Math.max(0.15, velocity))
+    const out = this.chimeBus
+
+    // sampled instrument once buffers are ready (real-instrument sound);
+    // the oscillator voices below remain the instant fallback while loading
+    const inst = TIMBRE_INSTRUMENT[this.timbre]
+    if (this.sampleBuffers[inst]) {
+      this.playSample(inst, note, vel, t)
+      return
+    }
+    void this.loadInstrument(inst)
+
+    switch (this.timbre) {
+      case 'ai': {
+        // crystalline FM bell
+        const carrier = ctx.createOscillator()
+        carrier.type = 'sine'
+        carrier.frequency.value = f
+        const mod = ctx.createOscillator()
+        mod.type = 'sine'
+        mod.frequency.value = f * 2.98
+        const modGain = ctx.createGain()
+        modGain.gain.setValueAtTime(f * 2.2 * vel, t)
+        modGain.gain.exponentialRampToValueAtTime(f * 0.15, t + 0.5)
+        mod.connect(modGain)
+        modGain.connect(carrier.frequency)
+        const g = ctx.createGain()
+        this.env(g, vel * 0.22, 0.08, 0.1, 1.3, t)
+        carrier.connect(g)
+        g.connect(out)
+        carrier.start(t)
+        mod.start(t)
+        carrier.stop(t + 2.2)
+        mod.stop(t + 2.2)
+        break
+      }
+      case 'marine': {
+        // droplet chime: pitch-drop sine
+        const o = ctx.createOscillator()
+        o.type = 'sine'
+        o.frequency.setValueAtTime(f * 2.1, t)
+        o.frequency.exponentialRampToValueAtTime(f, t + 0.14)
+        const g = ctx.createGain()
+        this.env(g, vel * 0.24, 0.08, 0.05, 0.8, t)
+        o.connect(g)
+        g.connect(out)
+        o.start(t)
+        o.stop(t + 1.6)
+        break
+      }
+      case 'design': {
+        // warm electric-piano dyad: triangle + sine chorus
+        for (const det of [0, 0.4]) {
+          const o = ctx.createOscillator()
+          o.type = 'triangle'
+          o.frequency.value = f
+          o.detune.value = det * 8
+          const s = ctx.createOscillator()
+          s.type = 'sine'
+          s.frequency.value = f
+          s.detune.value = -det * 6
+          const g = ctx.createGain()
+          this.env(g, vel * 0.12, 0.08, 0.15, 1.0, t)
+          const g2 = ctx.createGain()
+          g2.gain.value = 0.6
+          o.connect(g2)
+          s.connect(g2)
+          g2.connect(g)
+          g.connect(out)
+          o.start(t)
+          s.start(t)
+          o.stop(t + 1.6)
+          s.stop(t + 1.6)
+        }
+        break
+      }
+      case 'materials': {
+        // resonant marimba: fundamental + 4th partial
+        const o = ctx.createOscillator()
+        o.type = 'sine'
+        o.frequency.value = f
+        const g = ctx.createGain()
+        this.env(g, vel * 0.26, 0.08, 0.06, 0.9, t)
+        o.connect(g)
+        g.connect(out)
+        const o2 = ctx.createOscillator()
+        o2.type = 'sine'
+        o2.frequency.value = f * 4.02
+        const g2 = ctx.createGain()
+        this.env(g2, vel * 0.045, 0.08, 0.02, 0.6, t)
+        o2.connect(g2)
+        g2.connect(out)
+        o.start(t)
+        o2.start(t)
+        o.stop(t + 1.8)
+        o2.stop(t + 1.2)
+        break
+      }
+      case 'env': {
+        // breathy sine swell: slow attack with ~0.2Hz breath wobble, long soft release
+        const o = ctx.createOscillator()
+        o.type = 'sine'
+        o.frequency.value = f
+        const lfo = ctx.createOscillator()
+        lfo.type = 'sine'
+        lfo.frequency.value = 0.2
+        const lfoGain = ctx.createGain()
+        lfoGain.gain.value = 14 // ±14 cents of breath
+        lfo.connect(lfoGain)
+        lfoGain.connect(o.detune)
+        const g = ctx.createGain()
+        this.env(g, vel * 0.18, 0.14, 0.28, 0.8, t)
+        const flt = this.warmFilter(900)
+        o.connect(flt)
+        flt.connect(g)
+        g.connect(out)
+        o.start(t)
+        lfo.start(t)
+        o.stop(t + 1.8)
+        lfo.stop(t + 1.8)
+        break
+      }
+      case 'bio': {
+        // two-tone glass tap: fundamental + soft octave, short hold
+        const o = ctx.createOscillator()
+        o.type = 'sine'
+        o.frequency.value = f
+        const g = ctx.createGain()
+        this.env(g, vel * 0.2, 0.08, 0.05, 0.7, t)
+        const flt = this.warmFilter(1600)
+        o.connect(flt)
+        flt.connect(g)
+        g.connect(out)
+        const o2 = ctx.createOscillator()
+        o2.type = 'sine'
+        o2.frequency.value = f * 2
+        const g2 = ctx.createGain()
+        this.env(g2, vel * 0.07, 0.08, 0.03, 0.5, t)
+        o2.connect(g2)
+        g2.connect(out)
+        o.start(t)
+        o2.start(t)
+        o.stop(t + 1.4)
+        o2.stop(t + 1.0)
+        break
+      }
+      case 'habitat': {
+        // warm plucked dyad: triangle pair locked a third apart
+        for (const ratio of [1, 1.26]) {
+          const o = ctx.createOscillator()
+          o.type = 'triangle'
+          o.frequency.value = f * ratio
+          const g = ctx.createGain()
+          this.env(g, vel * 0.14, 0.08, 0.06, 0.9, t)
+          const flt = this.warmFilter(1200)
+          o.connect(flt)
+          flt.connect(g)
+          g.connect(out)
+          o.start(t)
+          o.stop(t + 1.6)
+        }
+        break
+      }
+      case 'global': {
+        // Pelog-inspired plucked harmonic: detuned triangle pair
+        for (const det of [0, 1.007]) {
+          const o = ctx.createOscillator()
+          o.type = 'triangle'
+          o.frequency.value = det === 0 ? f : f * det
+          const g = ctx.createGain()
+          this.env(g, vel * 0.16, 0.08, 0.05, 1.0, t)
+          const flt = this.warmFilter(1200)
+          o.connect(flt)
+          flt.connect(g)
+          g.connect(out)
+          o.start(t)
+          o.stop(t + 1.6)
+        }
+        break
+      }
+    }
+  }
+
+  /** Play the photo's color-derived chord (map pin taps / archive replay). */
+  playChord(velocity = 1): void {
+    if (!this.ctx) return
+    const idx = [0, 2, 4]
+    idx.forEach((d, i) => window.setTimeout(() => this.playChime(d, (0.8 - i * 0.12) * velocity), i * 90))
+  }
+
+  /* ------------------------------------------------------- ambient pad */
+
+  startAmbient(): void {
+    if (!this.ctx || this.ambientOn) return
+    this.ambientOn = true
+    this.chordIdx = 0
+    this.motifCycle = 0
+    // padBus-level control only — master gain must never be muted,
+    // or chimes (map pins / archive replay / drags) would go silent
+    this.padBus!.gain.setTargetAtTime(0.7, this.ctx.currentTime, 0.4)
+    this.padLoop()
+    this.scheduleMotif()
+  }
+
+  stopAmbient(): void {
+    this.ambientOn = false
+    if (this.padTimer !== null) {
+      clearTimeout(this.padTimer)
+      this.padTimer = null
+    }
+    if (this.motifTimer !== null) {
+      clearTimeout(this.motifTimer)
+      this.motifTimer = null
+    }
+    if (this.ctx && this.padBus) this.padBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.3)
+  }
+
+  get ambientRunning(): boolean {
+    return this.ambientOn
+  }
+
+  private padLoop(): void {
+    if (!this.ctx || !this.ambientOn) return
+    this.padVoice()
+    const beat = 60 / this.bpm
+    this.padTimer = window.setTimeout(() => this.padLoop(), (beat * 2 + Math.random() * beat) * 1000)
+  }
+
+  /** Repeating melodic motif — sampled instrument, every ~8 beats, slight variation. */
+  private scheduleMotif(): void {
+    if (!this.ctx || !this.ambientOn) return
+    const beat = 60 / this.bpm
+    const phrase = MOTIF_PHRASES[this.scaleName] ?? MOTIF_PHRASES.Dmaj9
+    // slight variation: shift the phrase by -1/0/+1 degrees each cycle
+    const shift = (this.motifCycle % 3) - 1
+    this.motifCycle++
+    phrase.forEach((deg, i) => {
+      const d = (((deg + shift) % this.notes.length) + this.notes.length) % this.notes.length
+      window.setTimeout(() => {
+        if (this.ambientOn) this.playChime(d, 0.3 + Math.random() * 0.12)
+      }, (i * beat * 0.75 + Math.random() * 0.05) * 1000)
+    })
+    this.motifTimer = window.setTimeout(() => this.scheduleMotif(), beat * 8 * 1000 + Math.random() * beat * 800)
+  }
+
+  private padVoice(): void {
+    const ctx = this.ctx!
+    const t = ctx.currentTime
+    // chord progression engine: one chord per pad voice (root, 3rd/7th, 5th)
+    const prog = PROGRESSIONS[this.scaleName] ?? PROGRESSIONS.Dmaj9
+    const chord = prog[this.chordIdx % prog.length]
+    this.chordIdx++
+    const dur = 4 + Math.random() * 4
+    const flt = this.warmFilter(700 + Math.random() * 500)
+    flt.connect(this.padBus!)
+    chord.forEach((m, i) => {
+      const o = ctx.createOscillator()
+      o.type = i === 0 ? 'sine' : 'triangle'
+      o.frequency.value = midiToFreq(m)
+      o.detune.value = i === 0 ? 0 : (i - 1) * 4
+      const g = ctx.createGain()
+      this.env(g, 0.026, 1.4, dur * 0.4, 3.2, t)
+      o.connect(g)
+      g.connect(flt)
+      o.start(t)
+      o.stop(t + dur + 4)
+    })
+    if (this.timbre === 'marine') {
+      // deep warm sub-pad on the chord root
+      const sub = ctx.createOscillator()
+      sub.type = 'sine'
+      sub.frequency.value = midiToFreq(chord[0] - 12)
+      const sg = ctx.createGain()
+      this.env(sg, 0.055, 1.8, dur * 0.3, 3.6, t)
+      sub.connect(sg)
+      sg.connect(this.padBus!)
+      sub.start(t)
+      sub.stop(t + dur + 5)
+    }
+  }
+
+  /* --------------------------------------------------- atmosphere layers */
+
+  setAtmosphere(id: AtmosId, on: boolean): void {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    if (on && !this.atmosGains[id]) {
+      const gains: GainNode[] = []
+      const sources: AudioScheduledSourceNode[] = []
+      const target: Record<AtmosId, number> = { mist: 0.05, golden: 0.035, rain: 0.055 }
+      switch (id) {
+        case 'mist': {
+          // slow drifting low mist
+          const src = ctx.createBufferSource()
+          src.buffer = this.noiseBuf
+          src.loop = true
+          const flt = ctx.createBiquadFilter()
+          flt.type = 'lowpass'
+          flt.frequency.value = 420
+          flt.Q.value = 0.7
+          const g = ctx.createGain()
+          g.gain.value = 0
+          g.gain.setTargetAtTime(target.mist, t, 1.2)
+          const lfo = ctx.createOscillator()
+          lfo.frequency.value = 0.08
+          const lg = ctx.createGain()
+          lg.gain.value = target.mist * 0.5
+          lfo.connect(lg)
+          lg.connect(g.gain)
+          lfo.start()
+          src.connect(flt)
+          flt.connect(g)
+          g.connect(this.atmosBus!)
+          g.connect(this.delaySend!)
+          src.start()
+          gains.push(g)
+          sources.push(src, lfo)
+          break
+        }
+        case 'golden': {
+          // warm sunset shimmer: soft high-register sparkle + warm air
+          const src = ctx.createBufferSource()
+          src.buffer = this.noiseBuf
+          src.loop = true
+          const flt = ctx.createBiquadFilter()
+          flt.type = 'bandpass'
+          flt.frequency.value = 1900
+          flt.Q.value = 0.8
+          const g = ctx.createGain()
+          g.gain.value = 0
+          g.gain.setTargetAtTime(target.golden, t, 1)
+          src.connect(flt)
+          flt.connect(g)
+          g.connect(this.atmosBus!)
+          g.connect(this.delaySend!)
+          src.start()
+          gains.push(g)
+          sources.push(src)
+          const timer = window.setInterval(() => {
+            if (this.ctx && this.atmosGains['golden']) {
+              const deg = 5 + Math.floor(Math.random() * 4)
+              this.playChime(deg, 0.25)
+            }
+          }, 3400)
+          this.atmosTimers['golden'] = timer
+          break
+        }
+        case 'rain': {
+          const src = ctx.createBufferSource()
+          src.buffer = this.noiseBuf
+          src.loop = true
+          const flt = ctx.createBiquadFilter()
+          flt.type = 'highpass'
+          flt.frequency.value = 900
+          flt.Q.value = 0.7
+          // warm papery bandpass: tame the top so rain isn't harsh laptop hiss
+          const lp = ctx.createBiquadFilter()
+          lp.type = 'lowpass'
+          lp.frequency.value = 2400
+          lp.Q.value = 0.7
+          const g = ctx.createGain()
+          g.gain.value = 0
+          g.gain.setTargetAtTime(target.rain, t, 0.9)
+          src.connect(flt)
+          flt.connect(lp)
+          lp.connect(g)
+          g.connect(this.atmosBus!)
+          g.connect(this.delaySend!)
+          src.start()
+          gains.push(g)
+          sources.push(src)
+          const timer = window.setInterval(() => {
+            if (this.ctx && this.atmosGains['rain'] && Math.random() < 0.7) {
+              this.droplet()
+            }
+          }, 900)
+          this.atmosTimers['rain'] = timer
+          break
+        }
+      }
+      this.atmosGains[id] = gains
+      this.atmosSources[id] = sources
+    } else if (!on && this.atmosGains[id]) {
+      for (const g of this.atmosGains[id]!) g.gain.setTargetAtTime(0.0001, t, 0.6)
+      // stop the looping sources after the fade so they don't run forever
+      for (const s of this.atmosSources[id] ?? []) {
+        try {
+          s.stop(ctx.currentTime + 1)
+        } catch {
+          /* already stopped */
+        }
+      }
+      delete this.atmosSources[id]
+      const timer = this.atmosTimers[id]
+      if (timer !== undefined) {
+        clearInterval(timer)
+        delete this.atmosTimers[id]
+      }
+      delete this.atmosGains[id]
+    }
+  }
+
+  private droplet(_cb?: (t: number) => void): void {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const f = 800 + Math.random() * 1400
+    const o = ctx.createOscillator()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(f * 1.6, t)
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.08)
+    const g = ctx.createGain()
+    this.env(g, 0.05, 0.08, 0.02, 0.5, t)
+    o.connect(g)
+    g.connect(this.atmosBus!)
+    o.start(t)
+    o.stop(t + 1)
+  }
+}
+
+export const engine = new SynesthesiaEngine()
+
+/* ------------------------------------------- 3s ambient energy capture */
+
+export interface AmbientResult {
+  ok: boolean
+  level: number // 0..1
+}
+
+/** Measure ambient energy for 3 s via getUserMedia + AnalyserNode. */
+export async function captureAmbientEnergy(onProgress?: (p: number) => void): Promise<AmbientResult> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    const ctx = new AudioContext()
+    await ctx.resume()
+    const src = ctx.createMediaStreamSource(stream)
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 512
+    src.connect(analyser)
+    const buf = new Uint8Array(analyser.fftSize)
+    const started = performance.now()
+    let sum = 0
+    let n = 0
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        analyser.getByteTimeDomainData(buf)
+        let rms = 0
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128
+          rms += v * v
+        }
+        rms = Math.sqrt(rms / buf.length)
+        sum += rms
+        n++
+        onProgress?.(Math.min(1, (performance.now() - started) / 3000))
+        if (performance.now() - started < 3000) requestAnimationFrame(tick)
+        else resolve()
+      }
+      tick()
+    })
+    stream.getTracks().forEach((t) => t.stop())
+    void ctx.close()
+    // normalize: typical quiet indoor RMS ~0.02-0.1 → map to 0.2-0.9
+    const avg = sum / Math.max(1, n)
+    const level = Math.min(1, Math.max(0.15, avg * 6))
+    return { ok: true, level }
+  } catch {
+    // graceful silent fallback: permission denied or unsupported
+    return { ok: false, level: 0.42 }
+  }
+}

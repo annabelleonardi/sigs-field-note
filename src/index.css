@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-serif: "Noto Serif SC", Georgia, serif;
+
+  --color-paper: #faf8f4;
+  --color-card: #ffffff;
+  --color-cardline: #e5e0d6;
+  --color-ink: #1c1b18;
+  --color-muted: #6e6a61;
+  --color-accent: #e05a2b;
+  --color-heritage: #660874;
+  --color-desk: #e3dfd6;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-desk);
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+/* ---- archival paper texture ---- */
+.paper-grain {
+  background-image: radial-gradient(circle, rgba(28, 27, 24, 0.022) 1px, transparent 1px);
+  background-size: 5px 5px;
+}
+
+/* ---- tactile buttons ---- */
+.tactile {
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease,
+    background 0.15s ease;
+}
+.tactile:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.card-shadow {
+  box-shadow: 0 1px 2px rgba(28, 27, 24, 0.05), 0 8px 24px -12px rgba(28, 27, 24, 0.14);
+}
+
+/* ---- scrollbars inside the phone frame ---- */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #d9d3c7 transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 3px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #d9d3c7;
+  border-radius: 2px;
+}
+
+/* ---- pin pulse on the echo map ---- */
+@keyframes pin-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+.pin-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pin-pulse 2.4s ease-out infinite;
+}
+
+/* one-shot variant: a single breath, used by the map's idle life */
+@keyframes pin-pulse-once {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+.pin-pulse-once {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pin-pulse-once 1.7s ease-out 1 forwards;
+}
+
+/* coach-mark ripple ring on the living canvas */
+@keyframes ripple-ring {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+.ripple-ring {
+  animation: ripple-ring 2.4s ease-out infinite;
+}
+
+/* alchemize ceremony: palette dots merge, ring pulses, then crossfade */
+@keyframes ceremony-merge {
+  0% {
+    transform: translate(var(--dx, 0), var(--dy, 0));
+    opacity: 0.4;
+  }
+  55% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(0, 0);
+    opacity: 0.15;
+  }
+}
+.ceremony-dot {
+  position: absolute;
+  animation: ceremony-merge 0.7s ease-in forwards;
+}
+@keyframes ceremony-pulse {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0.9;
+  }
+}
+.ceremony-pulse {
+  animation: ceremony-pulse 0.7s ease-out forwards;
+}
+@keyframes ceremony-fade {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.ceremony-fade {
+  animation: ceremony-fade 0.7s ease forwards;
+}
+@keyframes ceremony-out {
+  to {
+    opacity: 0;
+  }
+}
+.ceremony-overlay {
+  animation: ceremony-out 0.3s ease 0.7s forwards;
+}
+
+/* horizontal rails & carousel — hide the scrollbar, keep native momentum */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes bottom-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.sheet-up {
+  animation: bottom-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fade-in {
+  animation: fade-in 0.25s ease;
+}
+
+@keyframes shimmer-line {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.shimmer {
+  animation: shimmer-line 1.8s ease-in-out infinite;
+}
