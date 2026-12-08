@@ -3,3 +3,4 @@ dist/
 *.log
 .DS_Store
 .env*
+/tmp/sigs-fieldnote-audit-pack-v2.md

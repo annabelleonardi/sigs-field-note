@@ -300,6 +300,10 @@ class SynesthesiaEngine {
     if (!this.ctx) this.buildGraph()
     if (this.ctx!.state === 'suspended') await this.ctx!.resume()
     this.preloadTimbre()
+    // preload EVERY instrument on the first gesture (~576KB local, parallel) —
+    // otherwise the first 2-3 clicks play the oscillator fallback and then
+    // audibly "switch" to the sampled instrument mid-session
+    for (const inst of new Set(Object.values(TIMBRE_INSTRUMENT))) void this.loadInstrument(inst)
   }
 
   isLive(): boolean {

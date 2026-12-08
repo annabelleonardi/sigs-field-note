@@ -20,38 +20,35 @@ export interface ScenePreset {
   glowPos: [number, number] // 0..1 normalized
   bokeh: string[]
   mood: 'warm' | 'cool' | 'dusk' | 'night'
-  /** flagged: current photo reads stock/AI — desaturate toward the warm palette
-      until a real campus photo replaces it before the demo video */
-  softTone?: boolean
 }
 
 export const PRESETS: ScenePreset[] = [
   {
-    id: 'dasha', cn: '大沙河畔 · 晨光黑天鹅', en: 'Dasha River Dawn', zone: 'dasha',
+    id: 'dasha', cn: '大沙河畔 · 暮色河光', en: 'Dasha River Sunset', zone: 'dasha',
     src: '/presets/dasha-river.jpg',
-    grad: ['#F8E8D0', '#F3C98B', '#A9C6D6', '#5C88A3'],
-    glow: '#FFE9C4', glowPos: [0.28, 0.3],
-    bokeh: ['#FFE9C4', '#F3C98B', '#D9EAF2'], mood: 'warm',
+    grad: ['#F8E3EE', '#F2A65E', '#C97BA0', '#5A4C7D'],
+    glow: '#FFD9C4', glowPos: [0.42, 0.28],
+    bokeh: ['#FFD9C4', '#F2A65E', '#C97BA0'], mood: 'dusk',
   },
   {
-    id: 'info', cn: '信息大楼 · 凌晨一点灵感', en: 'Info Building 1 AM', zone: 'info',
-    src: '/presets/info-building.jpg',
+    id: 'info', cn: '学院正门 · 灯火未眠', en: 'Gate Aglow at Night', zone: 'info',
+    src: '/presets/campus-gate.jpg',
     grad: ['#10141F', '#1F2940', '#31405F', '#46587E'],
-    glow: '#F0B25C', glowPos: [0.62, 0.42],
+    glow: '#F0B25C', glowPos: [0.5, 0.72],
     bokeh: ['#F0B25C', '#7A93B8', '#2A3852'], mood: 'night',
   },
   {
-    id: 'lychee', cn: '荔枝林道 · 午后微风', en: 'Lychee Grove Afternoon', zone: 'lychee', softTone: true,
-    src: '/presets/lychee-grove.jpg',
-    grad: ['#F2F7E8', '#DFF0DC', '#BFE0BC', '#7FA97C'],
-    glow: '#FFF3D6', glowPos: [0.7, 0.22],
-    bokeh: ['#FFF3D6', '#E8B84B', '#8FBE8F'], mood: 'warm',
+    id: 'lychee', cn: '运动场 · 晨光跑道', en: 'Sports Field Morning', zone: 'sports',
+    src: '/presets/sports-grandstand.jpg',
+    grad: ['#F2F7E8', '#DFF0DC', '#A9C6D6', '#5C88A3'],
+    glow: '#FFF3D6', glowPos: [0.5, 0.2],
+    bokeh: ['#FFF3D6', '#BFE0BC', '#8FBE8F'], mood: 'warm',
   },
   {
-    id: 'rooftop', cn: '国际一期 · 黄昏天台', en: 'Dorm Rooftop Sunset', zone: 'dorms', softTone: true,
+    id: 'rooftop', cn: '国际一期 · 黄昏天台', en: 'Dorm Rooftop Sunset', zone: 'dorms',
     src: '/presets/dorm-rooftop.jpg',
     grad: ['#FBE3C2', '#F2A65E', '#E05A2B', '#5A4C7D'],
-    glow: '#FFD9A0', glowPos: [0.5, 0.55],
+    glow: '#FFD9A0', glowPos: [0.55, 0.4],
     bokeh: ['#FFD9A0', '#F2A65E', '#C97BA0'], mood: 'dusk',
   },
 ]

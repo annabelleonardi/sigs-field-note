@@ -104,7 +104,7 @@ export function arrangementTempo(baseBpm: number, vibe: VibeId): number {
 
 export const ZONES: ZoneDef[] = [
   { id: 'dasha', cn: '大沙河畔', en: 'Dasha River', mapX: 74, mapY: 168 },
-  { id: 'info', cn: '信息大楼', en: 'Info Building', mapX: 208, mapY: 96 },
+  { id: 'info', cn: '学院正门', en: 'Main Gate', mapX: 208, mapY: 96 },
   { id: 'lychee', cn: '荔枝林道', en: 'Lychee Grove', mapX: 92, mapY: 330 },
   { id: 'dorms', cn: '国际一期', en: 'Intl. Dorms', mapX: 322, mapY: 84 },
   { id: 'sports', cn: '运动场', en: 'Sports Field', mapX: 306, mapY: 418 },
