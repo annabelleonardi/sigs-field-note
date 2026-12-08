@@ -206,8 +206,9 @@ export function saveArchive(cards: MemoryCard[], pins: EchoPin[]): void {
     c.photoSrc.startsWith('blob:') ? { ...c, photoSrc: c.thumb } : c
   try {
     write(cards.map(slim))
-  } catch {
-    // quota exceeded — retry once with thumbs-only for the newest 20 cards, then give up
+  } catch (error) {
+    // Only quota errors can be recovered by storing thumbnails for the newest 20 cards.
+    if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) return
     try {
       write(cards.slice(0, 20).map((c) => ({ ...c, photoSrc: c.thumb })))
     } catch {
