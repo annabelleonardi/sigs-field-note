@@ -2,9 +2,11 @@
 
 ## 1. Visual Design System (Warm Editorial Camera × Tactile Campus Journal)
 - **Aesthetic Mandate:** Warm, tactile, human-centered mobile-first web app inspired by *Poetic Camera*, *Teenage Engineering Field*, and *Muji / Kinfolk* editorial design. NO empty black oscilloscope boxes, NO neon purple AI gradients, NO crude LLM-drawn cartoon canvas buildings.
-- **Responsive Mobile-First Shell:**
-  - Desktop (`>= 640px`): Centered sleek mobile device frame (`max-w-[440px] h-[88dvh] my-auto rounded-[32px] shadow-2xl border border-[#DCD7CD] overflow-hidden bg-[#FAF8F4]`) floating over a warm architectural desk surface (`#EDEAE2`), paired with a minimal side editorial caption card on wide viewports explaining desktop simulation controls.
-  - Mobile (`< 640px`): Full-bleed `w-full h-dvh overflow-hidden bg-[#FAF8F4]`.
+- **Responsive Native Shell (decided 2026-12-08: native layout per device class — no phone-frame simulation):**
+  - Desktop (`>= 1024px`): Full native editorial exhibition — top header nav (`max-w-[1440px] mx-auto`), generous multi-column layouts (`lg:` grid splits), warm paper surface `#FAF8F4`. Keep editorial typography scale (serif titles `text-4xl/5xl`) and at most two content tabs (Capture / Memory Palace).
+  - Tablet (`640px–1023px`): Same editorial shell with single-column content; nav collapses to bottom tab bar.
+  - Mobile (`< 640px`): Full-bleed `w-full h-dvh overflow-hidden bg-[#FAF8F4]` with bottom tab bar (`pb-[max(env(safe-area-inset-bottom),6px)]`), mobile-first capture flow unchanged.
+  - All device classes share the same warm paper aesthetic, exact color tokens, and serif/mono editorial typography below.
 - **Exact Color Tokens:**
   - App Canvas: `#FAF8F4` (archival cotton paper)
   - Card Surface: `#FFFFFF` with `1px solid #E5E0D6`
