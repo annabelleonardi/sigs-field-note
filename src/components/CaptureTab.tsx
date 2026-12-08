@@ -12,15 +12,16 @@ export interface CaptureDraftInput {
   zone: ZoneId
   major: MajorId
   vibe: VibeId
-  ambient: number
+  ambient: number | null
 }
 
 interface CaptureProps {
   lang: 'zh' | 'en'
+  visible: boolean
   onAlchemize: (draft: CaptureDraftInput) => void
 }
 
-export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
+export default function CaptureTab({ lang, visible, onAlchemize }: CaptureProps) {
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [zone, setZone] = useState<ZoneId>('dasha')
   const [major, setMajor] = useState<MajorId>('ai')
@@ -29,26 +30,31 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
   const [majorTouched, setMajorTouched] = useState(false)
   const [vibeTouched, setVibeTouched] = useState(false)
   const [presetBusy, setPresetBusy] = useState<string | null>(null)
-  const [micState, setMicState] = useState<'idle' | 'rec' | 'done' | 'denied'>('idle')
-  const [micLevel, setMicLevel] = useState(0.42)
+  const [micState, setMicState] = useState<'idle' | 'request' | 'rec' | 'done' | 'denied'>('idle')
+  const [micLevel, setMicLevel] = useState<number | null>(null)
   const [micProgress, setMicProgress] = useState(0)
   // preset thumbnails fall back to the generated atmospheric photo if the
   // local .jpg hasn't been dropped into public/presets yet
   const [thumbFallbacks, setThumbFallbacks] = useState<Partial<Record<string, string>>>({})
   const [ceremony, setCeremony] = useState<{ palette: string[]; scaleName: string; bpm: number } | null>(null)
   const active = useRef(false)
+  const previewRequest = useRef(0)
+  const photoRequest = useRef(0)
+  const recording = useRef<AbortController>()
+  const [photoError, setPhotoError] = useState(false)
   const ceremonyTimer = useRef<number | undefined>(undefined)
   useEffect(() => {
-    active.current = true
+    active.current = visible
     return () => {
       active.current = false
+      previewRequest.current++
+      recording.current?.abort()
       window.clearTimeout(ceremonyTimer.current)
     }
-  }, [])
+  }, [visible])
 
   const snapRef = useRef<HTMLInputElement>(null)
-  // previous camera-roll object URL — revoked when a new photo replaces it
-  const snapUrlRef = useRef<string | null>(null)
+  const cameraRef = useRef<HTMLInputElement>(null)
 
   const t = (cn: string, en: string) => (lang === 'zh' ? cn : en)
 
@@ -64,62 +70,88 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
     setZone(zoneId)
   }
 
-  const choosePreset = (p: ScenePreset) => {
-    // presetBusy gates double-taps only — zone renders optimistically
-    if (presetBusy) return
+  const choosePreset = async (p: ScenePreset) => {
+    const request = ++photoRequest.current
+    const preview = ++previewRequest.current
     setPresetBusy(p.id)
-    setZone(p.zone)
-    void (async () => {
+    setPhotoError(false)
+    try {
       const image = await resolvePresetImage(p)
-      if (!active.current) return
+      if (request !== photoRequest.current) return
       applyImage(image, p.zone)
-      // audible scene preview: color-derived chord at low velocity
-      const music = analyzePhoto(image, major)
-      void engine.unlock().then(() => {
-        if (!active.current) return
-        engine.configure(music, major)
-        engine.playChord()
-      })
-      setPresetBusy(null)
-    })()
+      if (!active.current || preview !== previewRequest.current) return
+      await engine.unlock()
+      if (!active.current || preview !== previewRequest.current) return
+      engine.configure(analyzePhoto(image, major), major)
+      engine.playChord()
+    } catch {
+      if (request === photoRequest.current) setPhotoError(true)
+    } finally {
+      if (request === photoRequest.current) setPresetBusy(null)
+    }
   }
 
-  // auto-select Dasha River Dawn on first load so the CTA is never disabled
-  const autoSelected = useRef(false)
   useEffect(() => {
-    if (autoSelected.current) return
-    autoSelected.current = true
-    const p = PRESETS[0]
-    setZone(p.zone)
-    void resolvePresetImage(p).then((image) => applyImage(image, p.zone))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const request = photoRequest.current
+    const preset = PRESETS[0]
+    void resolvePresetImage(preset).then((image) => {
+      if (request === photoRequest.current) setImg(image)
+    }).catch(() => {
+      if (request === photoRequest.current) setPhotoError(true)
+    })
   }, [])
 
   const handleSnap = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file || !file.type.startsWith('image/')) return
-    const url = URL.createObjectURL(file)
-    if (snapUrlRef.current) URL.revokeObjectURL(snapUrlRef.current)
-    snapUrlRef.current = url
-    const image = await loadImageFromSrc(url)
-    applyImage(image, 'dasha')
+    if (!file) return
+    const request = ++photoRequest.current
+    previewRequest.current++
+    setPresetBusy(null)
+    setPhotoError(false)
+    try {
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      const image = await loadImageFromSrc(url)
+      if (request === photoRequest.current) setImg(image)
+    } catch {
+      if (request === photoRequest.current) setPhotoError(true)
+    }
   }
 
   const captureSound = async () => {
-    setMicState('rec')
+    if (recording.current) return
+    const request = new AbortController()
+    recording.current = request
+    setMicState('request')
     setMicProgress(0)
-    const res = await captureAmbientEnergy((p) => setMicProgress(p))
-    setMicLevel(res.level)
-    setMicState(res.ok ? 'done' : 'denied')
+    const res = await captureAmbientEnergy((p) => {
+      if (request.signal.aborted) return
+      setMicState('rec')
+      setMicProgress(p)
+    }, request.signal)
+    recording.current = undefined
+    if (request.signal.aborted) {
+      setMicState(micLevel === null ? 'idle' : 'done')
+    } else if (res.ok) {
+      setMicLevel(res.level)
+      setMicState('done')
+    } else {
+      setMicState('denied')
+    }
   }
 
   // major chips act as an instrument sampler: one audibly distinct note per tap
   const sampleMajor = (m: MajorId) => {
     setMajor(m)
     setMajorTouched(true)
+    const request = ++previewRequest.current
     void engine.unlock().then(() => {
-      if (!active.current) return
+      if (!active.current || request !== previewRequest.current) return
       engine.configure({ swatches: [], scaleName: 'Dmaj9', scaleNotes: [62, 64, 66], bpm: 72, warmth: 0.5, brightness: 0.5 }, m)
       engine.playChime(2, 0.6)
     })
@@ -128,11 +160,14 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
   // alchemize ceremony: 700ms palette-merge overlay, then crossfade into the keepsake
   const handleAlchemize = () => {
     if (!ready || !img || ceremony) return
+    previewRequest.current++
+    engine.cancelChord()
+    void engine.unlock()
     const music = analyzePhoto(img, major)
     setCeremony({ palette: music.swatches, scaleName: music.scaleName, bpm: music.bpm })
     ceremonyTimer.current = window.setTimeout(() => {
       onAlchemize({ img, photoSrc: img.src, zone, major, vibe, ambient: micLevel })
-      ceremonyTimer.current = window.setTimeout(() => setCeremony(null), 300)
+      setCeremony(null)
     }, 700)
   }
 
@@ -179,38 +214,36 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
           ))}
           <span className="w-[11%] shrink-0" aria-hidden />
         </div>
-        {/* camera — small circular button floating over the carousel */}
-        <button
-          onClick={() => snapRef.current?.click()}
-          style={{ minWidth: 40, minHeight: 40 }}
-          className="tactile absolute right-4 top-4 flex items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-sm"
-          aria-label={t('拍摄此刻校园', 'Snap Campus Photo')}
-        >
-          <Camera size={18} />
-        </button>
-        {/* ambient mic — small pill floating over the carousel */}
-        <button
-          onClick={captureSound}
-          disabled={micState === 'rec'}
-          style={{ minHeight: 40 }}
-          className={`tactile absolute bottom-4 right-4 flex items-center gap-1.5 rounded-full px-3 text-white backdrop-blur-sm ${
-            micState === 'rec' ? 'bg-black/55' : 'bg-black/35'
-          }`}
-          aria-label={t('采集环境声（3 秒）', 'Capture 3s Campus Sound')}
-        >
-          {micState === 'rec' ? (
-            <>
-              <Loader2 size={15} className="animate-spin text-accent" />
-              <span className="font-mono text-[11px] tabular-nums">{Math.round(micProgress * 100)}%</span>
-            </>
-          ) : micState === 'done' ? (
-            <Check size={15} />
-          ) : (
-            <Mic size={15} />
-          )}
-        </button>
       </div>
-      <input ref={snapRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSnap} />
+      <div className="mx-4 mt-3 space-y-3 border-b border-cardline pb-4 text-[13px]">
+        <div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => snapRef.current?.click()} className="tactile flex min-h-10 items-center gap-2 rounded-lg border border-cardline bg-white px-3">
+              <Camera size={15} />{t('上传照片', 'Upload a photo')}
+            </button>
+            <button onClick={() => cameraRef.current?.click()} className="tactile flex min-h-10 items-center gap-2 rounded-lg border border-cardline bg-white px-3 lg:hidden">
+              {t('拍摄照片', 'Take a photo')}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[12px] text-muted">{t('可直接使用校园预设，也可加入自己的照片。', 'Use a campus preset or bring a photo of your own.')}</p>
+          {photoError && <p role="status">{t('无法打开照片，请尝试其他照片。', 'Could not open the photo. Try another image.')}</p>}
+        </div>
+        <div>
+          <button onClick={() => void captureSound()} disabled={micState === 'request' || micState === 'rec'} className="tactile flex min-h-10 items-center gap-2 rounded-lg border border-cardline bg-white px-3 disabled:opacity-60">
+            {micState === 'rec' || micState === 'request' ? <Loader2 size={15} className="animate-spin" /> : micState === 'done' ? <Check size={15} /> : <Mic size={15} />}
+            {micState === 'request' ? t('等待麦克风授权', 'Waiting for microphone') : micState === 'rec' ? t('正在录制', 'Recording') + ` · ${Math.round(micProgress * 100)}%` : micState === 'done' ? t('重新录制环境声', 'Record ambience again') : t('录制 3 秒环境声（可选）', 'Record 3 seconds of ambience (optional)')}
+          </button>
+          <p role="status" className="mt-1.5 text-[12px] text-muted">
+            {micState === 'request' ? t('请在浏览器中选择是否允许。', 'Choose whether to allow microphone access in your browser.') :
+              micState === 'rec' ? t('正在测量这段环境的声音强度。', 'Measuring the sound level around you.') :
+              micState === 'done' ? t('录制完成，仅保留声音强度。', 'Recording complete. Only the sound level is kept.') :
+              micState === 'denied' ? t('麦克风不可用，仍可继续创作。', 'Microphone unavailable. You can still make a keepsake.') :
+              t('用周围的声音强度改变声景，不保存录音。', 'Use the sound level around you to shape the music. No audio is saved.')}
+          </p>
+        </div>
+      </div>
+      <input ref={snapRef} type="file" accept="image/*" className="hidden" onChange={handleSnap} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSnap} />
 
       {/* majors rail */}
       <div className="no-scrollbar mt-6 flex snap-x gap-2 overflow-x-auto px-4 py-2">

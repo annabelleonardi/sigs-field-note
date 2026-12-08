@@ -49,8 +49,7 @@ export default function App() {
     setUserPins(nextPins)
   }, [])
 
-  const alchemize = async (draft: CaptureDraftInput) => {
-    await engine.unlock()
+  const alchemize = (draft: CaptureDraftInput) => {
     const music = analyzePhoto(draft.img, draft.major)
     const thumb = makeThumb(draft.img)
     const card: MemoryCard = {
@@ -68,7 +67,8 @@ export default function App() {
       bpm: music.bpm,
       warmth: music.warmth,
       seed: Math.floor(Math.random() * 2147483646) + 1,
-      ambient: draft.ambient,
+      ambient: draft.ambient ?? 0.42,
+      ambientRecorded: draft.ambient !== null,
     }
     engine.configure(music, draft.major)
     setKeepsake({ card, img: draft.img })
@@ -175,6 +175,9 @@ export default function App() {
             </button>
           </div>
 
+          <div className={tab === 'capture' && !keepsake ? 'relative min-h-0 flex-1 overflow-hidden' : 'hidden'}>
+            <CaptureTab lang={lang} visible={tab === 'capture' && !keepsake} onAlchemize={alchemize} />
+          </div>
           {keepsake ? (
             <div className="absolute inset-x-0 bottom-0 top-0 z-50">
               <LivingKeepsake
@@ -186,17 +189,15 @@ export default function App() {
                 onSaveArchive={saveToArchive}
               />
             </div>
-          ) : (
+          ) : tab !== 'capture' ? (
             <div className="relative min-h-0 flex-1 overflow-hidden">
-              {tab === 'capture' ? (
-                <CaptureTab lang={lang} onAlchemize={alchemize} />
-              ) : tab === 'map' ? (
+              {tab === 'map' ? (
                 <EchoMapTab lang={lang} pins={allPins} highlightId={highlightId} onDeletePin={deletePin} />
               ) : (
                 <ArchiveTab lang={lang} cards={cards} onDelete={deleteCard} />
               )}
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* tab bar */}

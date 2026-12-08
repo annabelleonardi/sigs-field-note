@@ -159,7 +159,7 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   ctx.fillStyle = '#6E6A61'
   ctx.font = '500 20px "JetBrains Mono", monospace'
   ctx.fillText(`WARMTH ${Math.round(card.warmth * 100)}% · ${lang === 'zh' ? zone.cn : zone.en.toUpperCase()}`, 480, py + ph + 88)
-  ctx.fillText(`AMBIENT ${Math.round(card.ambient * 100)}% ENERGY`, 480, py + ph + 115)
+  if (card.ambientRecorded) ctx.fillText(`AMBIENT ${Math.round(card.ambient * 100)}% ENERGY`, 480, py + ph + 115)
 
   // major / hometown heritage stamps
   let tx = px

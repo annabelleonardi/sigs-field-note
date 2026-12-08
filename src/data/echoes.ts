@@ -43,7 +43,8 @@ export interface MemoryCard {
   bpm: number
   warmth: number
   seed: number
-  ambient: number // measured ambient energy 0..1 (or graceful default)
+  ambient: number // measured energy or legacy fallback
+  ambientRecorded?: boolean // older archives cannot distinguish measurements from fallback
 }
 
 export interface EchoPin {

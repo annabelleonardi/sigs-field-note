@@ -858,10 +858,15 @@ export interface AmbientResult {
 }
 
 /** Measure ambient energy for 3 s via getUserMedia + AnalyserNode. */
-export async function captureAmbientEnergy(onProgress?: (p: number) => void): Promise<AmbientResult> {
+export async function captureAmbientEnergy(onProgress?: (p: number) => void, signal?: AbortSignal): Promise<AmbientResult> {
+  let stream: MediaStream | undefined
+  let ctx: AudioContext | undefined
+  const stop = () => stream?.getTracks().forEach((track) => track.stop())
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    const ctx = new AudioContext()
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    signal?.throwIfAborted()
+    signal?.addEventListener('abort', stop, { once: true })
+    ctx = new AudioContext()
     await ctx.resume()
     const src = ctx.createMediaStreamSource(stream)
     const analyser = ctx.createAnalyser()
@@ -873,6 +878,7 @@ export async function captureAmbientEnergy(onProgress?: (p: number) => void): Pr
     let n = 0
     await new Promise<void>((resolve) => {
       const tick = () => {
+        if (signal?.aborted) return resolve()
         analyser.getByteTimeDomainData(buf)
         let rms = 0
         for (let i = 0; i < buf.length; i++) {
@@ -888,8 +894,7 @@ export async function captureAmbientEnergy(onProgress?: (p: number) => void): Pr
       }
       tick()
     })
-    stream.getTracks().forEach((t) => t.stop())
-    void ctx.close()
+    signal?.throwIfAborted()
     // normalize: typical quiet indoor RMS ~0.02-0.1 → map to 0.2-0.9
     const avg = sum / Math.max(1, n)
     const level = Math.min(1, Math.max(0.15, avg * 6))
@@ -897,5 +902,9 @@ export async function captureAmbientEnergy(onProgress?: (p: number) => void): Pr
   } catch {
     // graceful silent fallback: permission denied or unsupported
     return { ok: false, level: 0.42 }
+  } finally {
+    signal?.removeEventListener('abort', stop)
+    stop()
+    if (ctx) void ctx.close()
   }
 }

@@ -25,33 +25,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   const [hometown, setHometown] = useState(card.hometown)
   const [saved, setSaved] = useState(false)
   const [pinned, setPinned] = useState(false)
-  // first-run coach mark: shown once, dismissed on first canvas touch, <3s attention
-  const [coach, setCoach] = useState<'shown' | 'fading' | 'off'>(() => {
-    try {
-      return localStorage.getItem('sigs_fieldnote_coached_v1') ? 'off' : 'shown'
-    } catch {
-      return 'off'
-    }
-  })
-
-  const dismissCoach = () => {
-    if (coach === 'off') return
-    try {
-      localStorage.setItem('sigs_fieldnote_coached_v1', '1')
-    } catch {
-      /* storage unavailable — mark only persists for this session */
-    }
-    setCoach('fading')
-    window.setTimeout(() => setCoach('off'), 500)
-  }
-
-  // auto-fade so the hint never holds attention longer than ~3s
-  useEffect(() => {
-    if (coach !== 'shown') return
-    const t = window.setTimeout(() => dismissCoach(), 2400)
-    return () => window.clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coach])
+  const [hasPlayed, setHasPlayed] = useState(false)
 
   const music: ColorMusic = useMemo(
     () => ({
@@ -159,8 +133,8 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
       major: c.major,
       zone: c.zone,
       note: c.note || (lang === 'zh' ? '（这条频率还没有留言）' : '(this frequency is still blank)'),
-      culturalCN: `${zone.cn}·${major.cn}：${vibe.cn}的${card.scaleName}频率，在这里留下了一段${Math.round(c.ambient * 100)}% 环境能量的声景。`,
-      culturalEN: `${zone.en} · ${major.en}: a ${vibe.en} moment at ${card.scaleName}, ${Math.round(c.ambient * 100)}% ambient energy folded into the soundscape.`,
+      culturalCN: `${zone.cn}·${major.cn}：${vibe.cn}的${card.scaleName}频率，在这里留下了一段校园声景。`,
+      culturalEN: `${zone.en} · ${major.en}: a ${vibe.en} moment at ${card.scaleName}, a soundscape inspired by this campus scene.`,
       palette: c.palette,
       scaleName: c.scaleName,
       bpm: c.bpm,
@@ -173,6 +147,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   }
 
   const pluck = (degree: number, velocity: number) => {
+    if (!hasPlayed) setHasPlayed(true)
     const session = audioSession.current
     if (!session) return
     if (engine.isLive()) {
@@ -193,23 +168,13 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   return (
     <div className="fade-in flex h-full flex-col bg-ink">
       {/* full-bleed living canvas */}
-      <div className="relative min-h-0 flex-1" onPointerDownCapture={dismissCoach}>
+      <div className="relative min-h-0 flex-1">
         <LivingPostcardCanvas img={img} major={card.major} music={music} colors={card.palette} atmos={atmos} onPluck={pluck} />
-        {coach !== 'off' && (
-          <div
-            className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 transition-opacity duration-500 ${
-              coach === 'fading' ? 'opacity-0' : 'opacity-100'
-            }`}
-          >
-            <span className="relative flex h-14 w-14 items-center justify-center">
-              <span className="ripple-ring absolute inset-0 rounded-full border-2 border-white/70" />
-              <span className="h-2.5 w-2.5 rounded-full bg-white/90" />
-            </span>
-            <span className="rounded-full bg-black/25 px-4 py-2 font-serif text-[13px] tracking-wide text-white/90 backdrop-blur-sm">
-              {lang === 'zh' ? '拖动指尖 · 聆听色彩' : 'Drag anywhere · hear the colors'}
-            </span>
-          </div>
-        )}
+        <div aria-hidden={hasPlayed} className={`pointer-events-none absolute inset-x-4 bottom-10 z-10 flex justify-center transition-opacity duration-500 ${hasPlayed ? 'opacity-0' : 'opacity-100'}`}>
+          <p className="rounded-full bg-ink/80 px-4 py-2 text-center font-serif text-sm text-white">
+            {t('轻触或拖动照片，让色彩发出声音。', 'Touch or drag the photograph to hear its colors.')}
+          </p>
+        </div>
         <button
           onClick={onClose}
           className="tactile absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/35 px-3 py-1.5 text-[11px] text-white backdrop-blur-sm"
