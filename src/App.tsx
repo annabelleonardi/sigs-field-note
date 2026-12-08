@@ -121,108 +121,71 @@ export default function App() {
     { id: 'archive', cn: '手账', en: 'My Archive', icon: NotebookText },
   ]
 
+  const navigation = (desktop: boolean) => (
+    <nav aria-label={lang === 'zh' ? '主导航' : 'Main navigation'} className={desktop
+      ? 'hidden items-center gap-7 lg:flex'
+      : 'flex shrink-0 border-t border-cardline bg-paper pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 lg:hidden'}>
+      {tabs.map(({ id, cn, en, icon: Icon }) => (
+        <button key={id} aria-current={tab === id && !keepsake ? 'page' : undefined} onClick={() => {
+          if (tab !== id || keepsake) engine.cancelChord()
+          setKeepsake(null)
+          setTab(id)
+        }} className={`tactile flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] lg:flex-row lg:gap-2 lg:whitespace-nowrap lg:border-b-2 lg:px-1 lg:py-3 lg:text-sm ${tab === id && !keepsake ? 'border-heritage font-semibold text-heritage' : 'border-transparent text-muted'}`}>
+          <Icon size={17} />
+          {lang === 'zh' ? cn : en}
+        </button>
+      ))}
+    </nav>
+  )
+
   return (
-    <div className="min-h-dvh w-full bg-desk sm:flex sm:h-dvh sm:items-center sm:justify-center sm:gap-8 sm:overflow-hidden">
-      {/* desktop editorial caption card */}
-      <aside className="hidden w-56 shrink-0 lg:block">
-        <div className="rounded-2xl border border-[#DCD7CD] bg-[#FAF8F4] p-5">
-          <div className="font-serif text-[18px] font-bold leading-snug">
-            清深拾光
-            <span className="mt-0.5 block font-mono text-[11px] font-medium tracking-[0.2em] text-[#E05A2B]">SIGS FIELD-NOTE</span>
+    <div className="flex h-dvh flex-col bg-paper">
+      <header className="shrink-0 border-b border-cardline">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-2 lg:px-10 lg:py-4">
+          <div className="flex items-baseline gap-2 lg:gap-4">
+            <span className="font-serif text-[22px] font-bold leading-none lg:text-[29px]">清深拾光</span>
+            <span className="font-mono text-[9px] tracking-[.14em] text-heritage lg:text-[11px]">SIGS FIELD-NOTE</span>
           </div>
-          <p className="mt-3 text-[12px] leading-relaxed text-[#6E6A61]">
-            移动优先体验 · 桌面以手机框模拟。
-          </p>
-          <div className="mt-3 space-y-1.5 font-mono text-[12px] leading-relaxed text-[#6E6A61]">
-            <p>01 — 拍摄或点选预设校园场景</p>
-            <p>02 — 选择专业与心境，一键炼成声景</p>
-            <p>03 — 在明信片上拖动手指，聆听色彩</p>
-            <p>04 — 投递声景地图 / 保存 1080×1440 PNG</p>
-          </div>
-          <div className="mt-4 border-t border-[#E5E0D6] pt-3 font-mono text-[11px] leading-relaxed tracking-wide text-[#A8A397]">
-            TSINGHUA SIGS<br />
-            CAMPUS SOUND & SCENE<br />
-            ALCHEMIST · 2026
-          </div>
-        </div>
-      </aside>
-
-      {/* phone frame */}
-      <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper sm:h-[88dvh] sm:w-[440px] sm:shrink-0 sm:rounded-[32px] sm:border sm:border-[#DCD7CD] sm:shadow-2xl">
-        {/* screen */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          {/* top bar — language toggle only */}
-          <div className="flex shrink-0 items-center justify-end border-b border-cardline bg-white/70 px-5 py-2">
-            <button
-              onClick={() =>
-                setLang((l) => {
-                  const next = l === 'zh' ? 'en' : 'zh'
-                  try {
-                    localStorage.setItem('sigs_fieldnote_lang_v1', next)
-                  } catch {
-                    /* storage unavailable — language stays session-only */
-                  }
-                  return next
-                })
-              }
-              style={{ minHeight: 40 }}
-              className="tactile flex items-center gap-1 rounded-full border border-cardline bg-white px-3 py-2 font-mono text-[11px]"
-            >
-              <Languages size={11} className="text-muted" />
-              <span className={lang === 'zh' ? 'font-bold text-ink' : 'text-muted'}>中</span>
-              <span className="text-cardline">/</span>
-              <span className={lang === 'en' ? 'font-bold text-ink' : 'text-muted'}>EN</span>
-            </button>
-          </div>
-
-          <div className={tab === 'capture' && !keepsake ? 'relative min-h-0 flex-1 overflow-hidden' : 'hidden'}>
-            <CaptureTab lang={lang} visible={tab === 'capture' && !keepsake} onAlchemize={alchemize} />
-          </div>
-          {keepsake ? (
-            <div className="absolute inset-x-0 bottom-0 top-0 z-50">
-              <LivingKeepsake
-                card={keepsake.card}
-                img={keepsake.img}
-                lang={lang}
-                onClose={() => setKeepsake(null)}
-                onPinToMap={pinToMap}
-                onSaveArchive={saveToArchive}
-              />
-            </div>
-          ) : tab !== 'capture' ? (
-            <div className="relative min-h-0 flex-1 overflow-hidden">
-              {tab === 'map' ? (
-                <EchoMapTab lang={lang} pins={allPins} highlightId={highlightId} onDeletePin={deletePin} />
-              ) : (
-                <ArchiveTab lang={lang} cards={cards} onDelete={deleteCard} />
-              )}
-            </div>
-          ) : null}
-        </div>
-
-        {/* tab bar */}
-        {!keepsake && (
-          <nav className="flex shrink-0 border-t border-cardline bg-white pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5">
-            {tabs.map((tb) => {
-              const active = tab === tb.id
-              const Icon = tb.icon
-              return (
-                <button
-                  key={tb.id}
-                  onClick={() => {
-                    if (tab !== tb.id) engine.cancelChord()
-                    setTab(tb.id)
-                  }}
-                  className={`tactile flex flex-1 flex-col items-center gap-0.5 py-1.5 ${active ? 'text-ink' : 'text-muted'}`}
-                >
-                  <Icon size={19} strokeWidth={active ? 2.4 : 1.8} />
-                  <span className={`text-[11px] ${active ? 'font-bold' : ''}`}>{lang === 'zh' ? tb.cn : tb.en}</span>
-                </button>
-              )
+          {navigation(true)}
+          <button
+            onClick={() => setLang((current) => {
+              const next = current === 'zh' ? 'en' : 'zh'
+              try { localStorage.setItem('sigs_fieldnote_lang_v1', next) } catch { /* session language still applies */ }
+              return next
             })}
-          </nav>
-        )}
-      </div>
+            aria-label={lang === 'zh' ? '切换到英文' : 'Switch to Chinese'}
+            className="tactile flex min-h-10 items-center gap-1 rounded-full border border-cardline bg-white px-3 font-mono text-[11px]"
+          >
+            <Languages size={13} className="text-muted" />
+            <span className={lang === 'zh' ? 'font-bold text-ink' : 'text-muted'}>中</span>
+            <span className="text-muted">/</span>
+            <span className={lang === 'en' ? 'font-bold text-ink' : 'text-muted'}>EN</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="relative mx-auto min-h-0 w-full max-w-[1440px] flex-1 overflow-hidden">
+        <div className={tab === 'capture' && !keepsake ? 'relative h-full' : 'hidden'}>
+          <CaptureTab lang={lang} visible={tab === 'capture' && !keepsake} onAlchemize={alchemize} />
+        </div>
+        {keepsake ? (
+          <LivingKeepsake
+            card={keepsake.card}
+            img={keepsake.img}
+            lang={lang}
+            onClose={() => setKeepsake(null)}
+            onPinToMap={pinToMap}
+            onSaveArchive={saveToArchive}
+          />
+        ) : tab !== 'capture' ? (
+          <div className="mx-auto h-full max-w-[920px]">
+            {tab === 'map'
+              ? <EchoMapTab lang={lang} pins={allPins} highlightId={highlightId} onDeletePin={deletePin} />
+              : <ArchiveTab lang={lang} cards={cards} onDelete={deleteCard} />}
+          </div>
+        ) : null}
+      </main>
+      {!keepsake && navigation(false)}
     </div>
   )
 }

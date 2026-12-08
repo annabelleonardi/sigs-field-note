@@ -138,7 +138,7 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
       </div>
 
       <div className="mx-4 rounded-2xl border border-cardline bg-white p-3 card-shadow">
-        <svg viewBox="0 0 380 520" className="w-full">
+        <svg viewBox="0 0 380 520" className="mx-auto max-h-[660px] w-full">
           <CampusMapArt />
           {/* subtle heritage-purple wash over the paper grid */}
           <rect width="380" height="520" fill="rgba(102,8,116,0.03)" />

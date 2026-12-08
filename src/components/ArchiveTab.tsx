@@ -113,7 +113,7 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
           <p className="text-[12px] text-muted">{t('手账还空着，去捕捉一个校园角落吧', 'The archive is empty — go capture a campus corner')}</p>
         </div>
       ) : (
-        <div className="mx-4 mt-3 grid grid-cols-2 gap-3">
+        <div className="mx-4 mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
           {cards.map((card) => {
             const zone = zoneById(card.zone)
             return (

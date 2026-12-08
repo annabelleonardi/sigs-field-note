@@ -166,9 +166,9 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   ]
 
   return (
-    <div className="fade-in flex h-full flex-col bg-ink">
+    <div className="fade-in mx-auto flex h-full flex-col bg-ink lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:gap-8 lg:bg-paper lg:px-10 lg:py-7">
       {/* full-bleed living canvas */}
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 lg:overflow-hidden lg:rounded-sm">
         <LivingPostcardCanvas img={img} major={card.major} music={music} colors={card.palette} atmos={atmos} onPluck={pluck} />
         <div aria-hidden={hasPlayed} className={`pointer-events-none absolute inset-x-4 bottom-10 z-10 flex justify-center transition-opacity duration-500 ${hasPlayed ? 'opacity-0' : 'opacity-100'}`}>
           <p className="rounded-full bg-ink/80 px-4 py-2 text-center font-serif text-sm text-white">
@@ -191,7 +191,9 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
       </div>
 
       {/* control sheet */}
-      <div className="scroll-thin max-h-[46%] overflow-y-auto rounded-t-3xl border-t border-cardline bg-paper px-5 pb-5 pt-4">
+      <div className="scroll-thin max-h-[46%] overflow-y-auto rounded-t-3xl border-t border-cardline bg-paper px-5 pb-5 pt-4 lg:max-h-none lg:rounded-none lg:border-l lg:border-t-0 lg:pl-6 lg:pr-0">
+        <h1 className="mb-2 hidden font-serif text-3xl font-semibold lg:block">{t(zone.cn, zone.en)}</h1>
+        <p className="mb-5 hidden text-sm text-muted lg:block">{t('在照片上演奏，然后为此刻留下一句话。', 'Play the photograph, then leave a line for this moment.')}</p>
         {/* synesthesia strip */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -275,7 +277,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
           </button>
         </div>
         <p className="mt-2 text-center font-mono text-[10px] tracking-[0.16em] text-muted">
-          1080×1440 PNG · SAME-ORIGIN COMPOSITOR · SIGS FIELD-NOTE v1
+          {t('明信片保存在此浏览器的手账中。', 'Postcards are archived in this browser.')}
         </p>
       </div>
     </div>
