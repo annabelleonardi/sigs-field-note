@@ -219,25 +219,14 @@ const TIMBRE_INSTRUMENT: Record<Timbre, InstrumentId> = {
   global: 'guitar-nylon',
 }
 
-/** Per-scale pad progressions (root, 3rd/7th, 5th) — one chord per pad voice. */
+/** Per-scale accompaniment voicings, one chord per bar. */
 const PROGRESSIONS: Record<string, number[][]> = {
   Dmaj9: [[50, 54, 57], [55, 59, 62], [47, 50, 54]], // Imaj9 → IVmaj7 → vi7
   G6: [[55, 59, 62], [48, 52, 55], [52, 55, 59]], // I6 → IVmaj7 → vi7
   Fmaj7: [[53, 57, 60], [58, 62, 65], [50, 53, 57]], // Imaj7 → IVmaj7 → vi7
   Cmaj9: [[48, 52, 55], [53, 57, 60], [57, 60, 64]], // Imaj9 → IVmaj7 → vi7
   Amin11: [[45, 48, 52], [41, 45, 48], [48, 52, 55]], // i9 → bVI → bIII
-  Pelog: [[45, 48, 52], [41, 45, 48], [43, 47, 50]], // i → bVI → bVII modal drift
-}
-
-/** Repeating melodic motif per scale (degree indices into the scale), played
- * by the sampled instrument every ~8 beats with slight variation. */
-const MOTIF_PHRASES: Record<string, number[]> = {
-  Dmaj9: [0, 2, 3, 4, 3],
-  G6: [0, 2, 3, 2, 0],
-  Fmaj7: [0, 1, 2, 3, 2],
-  Cmaj9: [0, 2, 3, 4, 3],
-  Amin11: [0, 2, 3, 2, 0],
-  Pelog: [0, 2, 3, 5, 3],
+  Pelog: [[48, 52, 56], [49, 54, 56], [48, 52, 54]],
 }
 
 class SynesthesiaEngine {
@@ -259,11 +248,8 @@ class SynesthesiaEngine {
   private scaleName = SCALES[0].name
   private timbre: Timbre = 'ai'
   private bpm = 72
-  private padTimer: number | null = null
-  private ambientOn = false
-  private chordIdx = 0
-  private motifTimer: number | null = null
-  private motifCycle = 0
+  private ambientTimer: number | null = null
+  private ambientGain: GainNode | null = null
   private sampleBuffers: Partial<Record<InstrumentId, { midi: number; buf: AudioBuffer }[]>> = {}
   private sampleLoading: Partial<Record<InstrumentId, Promise<void>>> = {}
 
@@ -414,9 +400,8 @@ class SynesthesiaEngine {
     return p
   }
 
-  /** Pitch-shift the nearest sample to the target MIDI note; velocity-scaled.
-   * Routes through chimeBus → warm lowpass → master (plus delaySend). */
-  private playSample(id: InstrumentId, midi: number, velocity: number, t: number): void {
+  /** Pitch-shift the nearest sample to the target MIDI note; velocity-scaled. */
+  private playSample(id: InstrumentId, midi: number, velocity: number, t: number, out = this.chimeBus!): void {
     const set = this.sampleBuffers[id]
     if (!set || !this.ctx) return
     const nearest = set.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a))
@@ -434,7 +419,7 @@ class SynesthesiaEngine {
     g.gain.setValueAtTime(peak, t + Math.max(0.02, dur - 0.3))
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
     src.connect(g)
-    g.connect(this.chimeBus!)
+    g.connect(out)
     src.start(t)
     src.stop(t + dur)
   }
@@ -474,7 +459,10 @@ class SynesthesiaEngine {
     // the oscillator voices below remain the instant fallback while loading
     const inst = TIMBRE_INSTRUMENT[this.timbre]
     if (this.sampleBuffers[inst]) {
-      this.playSample(inst, note, vel, t)
+      // Keep high gestures near the instrument's sampled register.
+      const ceiling = SAMPLE_SETS[inst][SAMPLE_SETS[inst].length - 1].midi + 4
+      const octaves = Math.max(0, Math.ceil((note - ceiling) / 12))
+      this.playSample(inst, note - 12 * octaves, vel, t)
       return
     }
     void this.loadInstrument(inst)
@@ -657,95 +645,58 @@ class SynesthesiaEngine {
     idx.forEach((d, i) => window.setTimeout(() => this.playChime(d, (0.8 - i * 0.12) * velocity), i * 90))
   }
 
-  /* ------------------------------------------------------- ambient pad */
+  /* ----------------------------------------------- sampled accompaniment */
 
   startAmbient(): void {
-    if (!this.ctx || this.ambientOn) return
-    this.ambientOn = true
-    this.chordIdx = 0
-    this.motifCycle = 0
-    // padBus-level control only — master gain must never be muted,
-    // or chimes (map pins / archive replay / drags) would go silent
-    this.padBus!.gain.setTargetAtTime(0.7, this.ctx.currentTime, 0.4)
-    this.padLoop()
-    this.scheduleMotif()
+    if (!this.ctx || this.ambientGain) return
+    const out = this.ctx.createGain()
+    out.connect(this.padBus!)
+    this.ambientGain = out
+    void Promise.all([this.loadInstrument('piano'), this.loadInstrument(TIMBRE_INSTRUMENT[this.timbre])]).then(() => {
+      if (this.ambientGain === out) this.playAmbientBar(out, 0, this.ctx!.currentTime + 0.04)
+    })
   }
 
   stopAmbient(): void {
-    this.ambientOn = false
-    if (this.padTimer !== null) {
-      clearTimeout(this.padTimer)
-      this.padTimer = null
+    if (this.ambientTimer !== null) {
+      clearTimeout(this.ambientTimer)
+      this.ambientTimer = null
     }
-    if (this.motifTimer !== null) {
-      clearTimeout(this.motifTimer)
-      this.motifTimer = null
-    }
-    if (this.ctx && this.padBus) this.padBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.3)
+    const out = this.ambientGain
+    if (!out) return
+    this.ambientGain = null
+    out.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.08)
+    window.setTimeout(() => out.disconnect(), 400)
   }
 
   get ambientRunning(): boolean {
-    return this.ambientOn
+    return this.ambientGain !== null
   }
 
-  private padLoop(): void {
-    if (!this.ctx || !this.ambientOn) return
-    this.padVoice()
+  private playAmbientBar(out: GainNode, bar: number, start: number): void {
+    const now = this.ctx!.currentTime
+    const t = Math.max(start, now + 0.04)
     const beat = 60 / this.bpm
-    this.padTimer = window.setTimeout(() => this.padLoop(), (beat * 2 + Math.random() * beat) * 1000)
-  }
+    const progression = PROGRESSIONS[this.scaleName] ?? PROGRESSIONS.Dmaj9
+    const [root, middle, top] = progression[bar % progression.length]
+    const lead = TIMBRE_INSTRUMENT[this.timbre]
+    const backing = this.sampleBuffers.piano ? 'piano' : lead
+    const melody = this.sampleBuffers[lead] ? lead : backing
+    const octave = melody === 'guitar-nylon' ? 0 : 12
 
-  /** Repeating melodic motif — sampled instrument, every ~8 beats, slight variation. */
-  private scheduleMotif(): void {
-    if (!this.ctx || !this.ambientOn) return
-    const beat = 60 / this.bpm
-    const phrase = MOTIF_PHRASES[this.scaleName] ?? MOTIF_PHRASES.Dmaj9
-    // slight variation: shift the phrase by -1/0/+1 degrees each cycle
-    const shift = (this.motifCycle % 3) - 1
-    this.motifCycle++
-    phrase.forEach((deg, i) => {
-      const d = (((deg + shift) % this.notes.length) + this.notes.length) % this.notes.length
-      window.setTimeout(() => {
-        if (this.ambientOn) this.playChime(d, 0.3 + Math.random() * 0.12)
-      }, (i * beat * 0.75 + Math.random() * 0.05) * 1000)
-    })
-    this.motifTimer = window.setTimeout(() => this.scheduleMotif(), beat * 8 * 1000 + Math.random() * beat * 800)
-  }
+    // Broken chords leave space for a short answer from the postcard's instrument.
+    this.playSample(backing, root, 0.58, t, out)
+    this.playSample(backing, middle, 0.34, t + beat, out)
+    this.playSample(backing, top, 0.42, t + beat * 1.5, out)
+    this.playSample(backing, middle, 0.30, t + beat * 3, out)
+    this.playSample(melody, top + octave, 0.47, t + beat * 0.5, out)
+    this.playSample(melody, middle + octave, 0.40, t + beat * 2, out)
+    this.playSample(melody, root + octave, 0.35, t + beat * 2.5, out)
 
-  private padVoice(): void {
-    const ctx = this.ctx!
-    const t = ctx.currentTime
-    // chord progression engine: one chord per pad voice (root, 3rd/7th, 5th)
-    const prog = PROGRESSIONS[this.scaleName] ?? PROGRESSIONS.Dmaj9
-    const chord = prog[this.chordIdx % prog.length]
-    this.chordIdx++
-    const dur = 4 + Math.random() * 4
-    const flt = this.warmFilter(700 + Math.random() * 500)
-    flt.connect(this.padBus!)
-    chord.forEach((m, i) => {
-      const o = ctx.createOscillator()
-      o.type = i === 0 ? 'sine' : 'triangle'
-      o.frequency.value = midiToFreq(m)
-      o.detune.value = i === 0 ? 0 : (i - 1) * 4
-      const g = ctx.createGain()
-      this.env(g, 0.026, 1.4, dur * 0.4, 3.2, t)
-      o.connect(g)
-      g.connect(flt)
-      o.start(t)
-      o.stop(t + dur + 4)
-    })
-    if (this.timbre === 'marine') {
-      // deep warm sub-pad on the chord root
-      const sub = ctx.createOscillator()
-      sub.type = 'sine'
-      sub.frequency.value = midiToFreq(chord[0] - 12)
-      const sg = ctx.createGain()
-      this.env(sg, 0.055, 1.8, dur * 0.3, 3.6, t)
-      sub.connect(sg)
-      sg.connect(this.padBus!)
-      sub.start(t)
-      sub.stop(t + dur + 5)
-    }
+    const next = t + beat * 4
+    // Schedule ahead on the audio clock so timer jitter doesn't shift the beat.
+    this.ambientTimer = window.setTimeout(() => this.playAmbientBar(out, bar + 1, next),
+      Math.max(0, (next - now - 0.15) * 1000))
   }
 
   /* --------------------------------------------------- atmosphere layers */
