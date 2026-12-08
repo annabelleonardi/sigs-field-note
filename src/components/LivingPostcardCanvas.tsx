@@ -44,7 +44,7 @@ export default function LivingPostcardCanvas({ img, major, music, colors, atmos,
     onPluck,
     particles: [] as Particle[],
     trail: [] as TrailPoint[],
-    lastPluck: { x: -1, y: -1, t: 0 },
+    lastPluck: { x: 0, y: 0, t: 0 },
     pointer: { x: 0, y: 0 },
   })
   const grainRef = useRef<HTMLCanvasElement | null>(null)
@@ -466,22 +466,28 @@ export default function LivingPostcardCanvas({ img, major, music, colors, atmos,
       return { x: ((e.clientX - rect.left) / rect.width) * canvas.width, y: ((e.clientY - rect.top) / rect.height) * canvas.height }
     }
 
+    let activePointer: number | null = null
+    const pluckAt = (x: number, y: number, velocity: number, now: number) => {
+      const st = stateRef.current
+      spawnAt(x, y, velocity)
+      if ('vibrate' in navigator) navigator.vibrate?.(8)
+      const count = music.scaleNotes.length
+      const degree = Math.max(0, Math.min(count - 1, Math.floor((x / canvas.width) * count)))
+      const height = Math.max(0, Math.min(1, y / canvas.height))
+      st.onPluck(degree, 0.4 + (1 - height) * 0.6)
+      st.lastPluck = { x, y, t: now }
+    }
+
     const handleMove = (e: PointerEvent) => {
       const st = stateRef.current
       const { x, y } = pos(e)
       st.pointer = { x, y }
+      if (activePointer !== e.pointerId) return
       const now = performance.now()
       const lp = st.lastPluck
-      const dx = x - (lp.x < 0 ? x : lp.x)
-      const dy = y - (lp.y < 0 ? y : lp.y)
-      const dist = Math.sqrt(dx * dx + dy * dy)
+      const dist = Math.hypot(x - lp.x, y - lp.y)
       if (dist > 46 * (canvas.width / 440) && now - lp.t > 130) {
-        const vel = Math.min(1, dist / 200)
-        spawnAt(x, y, vel)
-        if ('vibrate' in navigator) navigator.vibrate?.(8)
-        // instrument feel: degree from horizontal position, velocity/register from vertical
-        st.onPluck(Math.floor((x / canvas.width) * music.scaleNotes.length), 0.4 + (1 - y / canvas.height) * 0.6)
-        st.lastPluck = { x, y, t: now }
+        pluckAt(x, y, Math.min(1, dist / 200), now)
       } else if (st.major === 'design' && dist > 8) {
         st.trail.push({ x, y, age: 1 })
         if (st.trail.length > 40) st.trail.shift()
@@ -489,24 +495,35 @@ export default function LivingPostcardCanvas({ img, major, music, colors, atmos,
     }
 
     const handleDown = (e: PointerEvent) => {
+      if (!e.isPrimary || e.button !== 0 || activePointer !== null) return
       const { x, y } = pos(e)
       stateRef.current.pointer = { x, y }
-      stateRef.current.lastPluck = { x: -1, y: -1, t: 0 }
-      handleMove(e)
+      activePointer = e.pointerId
+      canvas.setPointerCapture(e.pointerId)
+      pluckAt(x, y, 0.55, performance.now())
     }
 
-    const handleLeave = () => (stateRef.current.pointer = { x: 0, y: 0 })
+    const handleEnd = (e: PointerEvent) => {
+      if (activePointer === e.pointerId) activePointer = null
+      if (e.type === 'pointerleave' || e.pointerType !== 'mouse') stateRef.current.pointer = { x: 0, y: 0 }
+    }
 
     canvas.addEventListener('pointermove', handleMove)
     canvas.addEventListener('pointerdown', handleDown)
-    canvas.addEventListener('pointerleave', handleLeave)
+    canvas.addEventListener('pointerup', handleEnd)
+    canvas.addEventListener('pointercancel', handleEnd)
+    canvas.addEventListener('lostpointercapture', handleEnd)
+    canvas.addEventListener('pointerleave', handleEnd)
 
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
       canvas.removeEventListener('pointermove', handleMove)
       canvas.removeEventListener('pointerdown', handleDown)
-      canvas.removeEventListener('pointerleave', handleLeave)
+      canvas.removeEventListener('pointerup', handleEnd)
+      canvas.removeEventListener('pointercancel', handleEnd)
+      canvas.removeEventListener('lostpointercapture', handleEnd)
+      canvas.removeEventListener('pointerleave', handleEnd)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

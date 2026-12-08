@@ -36,6 +36,16 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
   // local .jpg hasn't been dropped into public/presets yet
   const [thumbFallbacks, setThumbFallbacks] = useState<Partial<Record<string, string>>>({})
   const [ceremony, setCeremony] = useState<{ palette: string[]; scaleName: string; bpm: number } | null>(null)
+  const active = useRef(false)
+  const ceremonyTimer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+      window.clearTimeout(ceremonyTimer.current)
+    }
+  }, [])
+
   const snapRef = useRef<HTMLInputElement>(null)
   // previous camera-roll object URL — revoked when a new photo replaces it
   const snapUrlRef = useRef<string | null>(null)
@@ -61,10 +71,12 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
     setZone(p.zone)
     void (async () => {
       const image = await resolvePresetImage(p)
+      if (!active.current) return
       applyImage(image, p.zone)
       // audible scene preview: color-derived chord at low velocity
       const music = analyzePhoto(image, major)
       void engine.unlock().then(() => {
+        if (!active.current) return
         engine.configure(music, major)
         engine.playChord()
       })
@@ -107,6 +119,7 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
     setMajor(m)
     setMajorTouched(true)
     void engine.unlock().then(() => {
+      if (!active.current) return
       engine.configure({ swatches: [], scaleName: 'Dmaj9', scaleNotes: [62, 64, 66], bpm: 72, warmth: 0.5, brightness: 0.5 }, m)
       engine.playChime(2, 0.6)
     })
@@ -117,16 +130,16 @@ export default function CaptureTab({ lang, onAlchemize }: CaptureProps) {
     if (!ready || !img || ceremony) return
     const music = analyzePhoto(img, major)
     setCeremony({ palette: music.swatches, scaleName: music.scaleName, bpm: music.bpm })
-    window.setTimeout(() => {
+    ceremonyTimer.current = window.setTimeout(() => {
       onAlchemize({ img, photoSrc: img.src, zone, major, vibe, ambient: micLevel })
-      window.setTimeout(() => setCeremony(null), 300)
+      ceremonyTimer.current = window.setTimeout(() => setCeremony(null), 300)
     }, 700)
   }
 
   const ready = img !== null
 
   return (
-    <div className="scroll-thin paper-grain flex min-h-full flex-col overflow-y-auto">
+    <div className="scroll-thin paper-grain flex h-full flex-col overflow-y-auto [&>*]:shrink-0">
       {/* one-line title */}
       <div className="px-5 pt-6 pb-1">
         <h1 className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">

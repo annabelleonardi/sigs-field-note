@@ -19,6 +19,14 @@ function seeded(seed: number): () => number {
   }
 }
 
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text
+  if (ctx.measureText('…').width > maxWidth) return ''
+  const chars = Array.from(text)
+  while (chars.length && ctx.measureText(chars.join('') + '…').width > maxWidth) chars.pop()
+  return chars.join('').trimEnd() + '…'
+}
+
 /**
  * Greedy measureText-based line breaking. Latin words stay unbroken;
  * CJK text may break between any characters. Renders at most maxLines —
@@ -61,11 +69,11 @@ function wrapNoteText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
     }
   }
   if (overflow) {
-    lines[lines.length - 1] = lines[lines.length - 1].replace(/[”.”…]?$/, '…')
+    lines[lines.length - 1] = lines[lines.length - 1].trimEnd().replace(/[”.…]?$/, '…')
   } else if (line) {
     lines.push(line)
   }
-  return lines
+  return lines.map((line) => fitText(ctx, line, maxWidth))
 }
 
 /** small same-origin jpeg thumb for archive persistence */
@@ -95,12 +103,14 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   // editorial header
   ctx.fillStyle = '#1C1B18'
   ctx.font = '700 52px "Noto Serif SC", Georgia, serif'
-  ctx.fillText('清深拾光', 80, 120)
+  const title = '清深拾光'
+  const subtitleX = 80 + ctx.measureText(title).width + 18
+  ctx.fillText(title, 80, 120)
   ctx.font = '600 22px "JetBrains Mono", monospace'
   ctx.fillStyle = '#E05A2B'
-  ctx.fillText('SIGS FIELD-NOTE', 80 + 210, 112)
+  ctx.fillText('SIGS FIELD-NOTE', subtitleX, 112)
   ctx.fillStyle = '#6E6A61'
-  ctx.fillText('CAMPUS SOUND & SCENE ALCHEMIST', 80 + 210, 140)
+  ctx.fillText('CAMPUS SOUND & SCENE ALCHEMIST', subtitleX, 140)
   ctx.fillStyle = '#E05A2B'
   ctx.fillRect(80, 158, W - 160, 3)
 
@@ -112,13 +122,20 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   const img = photo
   ctx.fillStyle = '#14161a'
   ctx.fillRect(px, py, pw, ph)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(px, py, pw, ph)
+  ctx.clip()
   if (img && img.complete && img.naturalWidth > 0) {
-    const scale = Math.max(pw / img.width, ph / img.height)
-    ctx.drawImage(img, px + (pw - img.width * scale) / 2, py + (ph - img.height * scale) / 2, img.width * scale, img.height * scale)
+    const scale = Math.max(pw / img.naturalWidth, ph / img.naturalHeight)
+    const width = img.naturalWidth * scale
+    const height = img.naturalHeight * scale
+    ctx.drawImage(img, px + (pw - width) / 2, py + (ph - height) / 2, width, height)
   }
   // grain over photo
   ctx.fillStyle = 'rgba(244,243,239,0.12)'
   for (let i = 0; i < 900; i++) ctx.fillRect(px + rnd() * pw, py + rnd() * ph, 1.6, 1.6)
+  ctx.restore()
   ctx.strokeStyle = '#E5E0D6'
   ctx.lineWidth = 2
   ctx.strokeRect(px - 1, py - 1, pw + 2, ph + 2)
@@ -128,7 +145,7 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   for (const hex of card.palette.slice(0, 3)) {
     ctx.fillStyle = hex
     ctx.beginPath()
-    ctx.arc(sx + 36, py + ph + 76, 34, 0, Math.PI * 2)
+    ctx.arc(sx + 36, py + ph + 68, 34, 0, Math.PI * 2)
     ctx.fill()
     ctx.strokeStyle = '#E5E0D6'
     ctx.stroke()
@@ -138,30 +155,32 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   const major = majorById(card.major)
   ctx.fillStyle = '#1C1B18'
   ctx.font = '700 30px "JetBrains Mono", monospace'
-  ctx.fillText(`${card.scaleName} · ${card.bpm} BPM`, 480, py + ph + 66)
+  ctx.fillText(`${card.scaleName} · ${card.bpm} BPM`, 480, py + ph + 57)
   ctx.fillStyle = '#6E6A61'
   ctx.font = '500 20px "JetBrains Mono", monospace'
-  ctx.fillText(`WARMTH ${Math.round(card.warmth * 100)}% · ${lang === 'zh' ? zone.cn : zone.en.toUpperCase()}`, 480, py + ph + 100)
-  ctx.fillText(`AMBIENT ${Math.round(card.ambient * 100)}% ENERGY`, 480, py + ph + 128)
+  ctx.fillText(`WARMTH ${Math.round(card.warmth * 100)}% · ${lang === 'zh' ? zone.cn : zone.en.toUpperCase()}`, 480, py + ph + 88)
+  ctx.fillText(`AMBIENT ${Math.round(card.ambient * 100)}% ENERGY`, 480, py + ph + 115)
 
   // major / hometown heritage stamps
   let tx = px
   const tag = (text: string, fill: string) => {
     ctx.font = '600 24px "Noto Sans SC", sans-serif'
-    const wTxt = ctx.measureText(text).width
+    const label = fitText(ctx, text, W - px - tx - 40)
+    if (!label) return
+    const wTxt = ctx.measureText(label).width
     ctx.fillStyle = fill
     ctx.beginPath()
-    ctx.roundRect(tx, 930, wTxt + 40, 46, 23)
+    ctx.roundRect(tx, 977, wTxt + 40, 46, 23)
     ctx.fill()
     ctx.fillStyle = '#FFFFFF'
-    ctx.fillText(text, tx + 20, 961)
+    ctx.fillText(label, tx + 20, 1008)
     tx += wTxt + 58
   }
   tag(`${lang === 'zh' ? major.cn : major.en}`, '#660874')
-  if (card.hometown) tag(card.hometown.slice(0, 22), '#1C1B18')
+  if (card.hometown) tag(card.hometown, '#1C1B18')
 
   // waveform bars (seeded, deterministic fingerprint)
-  const wy = 1030
+  const wy = 1040
   const bars = 64
   const bw = (W - 160) / bars
   for (let i = 0; i < bars; i++) {
@@ -175,33 +194,33 @@ export function renderPostcard(card: MemoryCard, photo: HTMLImageElement | null,
   }
   ctx.fillStyle = '#6E6A61'
   ctx.font = '500 16px "JetBrains Mono", monospace'
-  ctx.fillText(lang === 'zh' ? 'WAVEFORM FINGERPRINT · 声景波形' : 'WAVEFORM FINGERPRINT', px, wy + 160)
+  ctx.fillText(lang === 'zh' ? 'WAVEFORM FINGERPRINT · 声景波形' : 'WAVEFORM FINGERPRINT', px, wy + 116)
 
   // note in serif — measureText-based wrapping (no mid-word breaks, nothing dropped)
   ctx.fillStyle = '#1C1B18'
   ctx.font = '500 40px "Noto Serif SC", Georgia, serif'
   const note = card.note || (lang === 'zh' ? '此刻的清深，被炼成了一段频率。' : 'This SIGS moment, alchemized into a frequency.')
   const lines = wrapNoteText(ctx, `“${note}”`, W - 160, 2)
-  ctx.fillText(lines[0], px, 1268)
-  if (lines[1]) ctx.fillText(lines[1], px, 1312)
+  ctx.fillText(lines[0], px, 1230)
+  if (lines[1]) ctx.fillText(lines[1], px, 1276)
 
   // vibe + date footer
   const vibe = vibeById(card.vibe)
   const date = new Date(card.createdAt).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
   ctx.fillStyle = '#6E6A61'
   ctx.font = '500 22px "JetBrains Mono", monospace'
-  ctx.fillText(`${date} · ${vibe.cn} ${vibe.en} · 22.593°N`, px, 1372)
-  // Tsinghua motto seal — heritage purple, right-aligned above the date line
+  ctx.fillText(`${date} · ${vibe.cn} ${vibe.en} · 22.593°N`, px, 1377)
+  // Tsinghua motto seal — heritage purple, right-aligned above the footer
   ctx.save()
   ctx.globalAlpha = 0.85
   ctx.fillStyle = '#660874'
   ctx.font = '600 24px "Noto Serif SC", Georgia, serif'
   ctx.textAlign = 'right'
-  ctx.fillText('自强不息 · 厚德载物', W - px, 1336)
+  ctx.fillText('自强不息 · 厚德载物', W - px, 1329)
   ctx.restore()
   ctx.textAlign = 'right'
   ctx.fillStyle = '#E05A2B'
-  ctx.fillText('TSINGHUA SIGS · UNIVERSITY TOWN', W - 80, 1372)
+  ctx.fillText('TSINGHUA SIGS · UNIVERSITY TOWN', W - px, 1406)
   ctx.textAlign = 'left'
 
   return canvas.toDataURL('image/png')

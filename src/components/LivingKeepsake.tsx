@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, CloudFog, Download, MapPin, Pause, Play, Sparkles, Sunrise } from 'lucide-react'
 import LivingPostcardCanvas from './LivingPostcardCanvas'
 import { engine, scaleNotesByName, VIBE_ATMOS, type AtmosId, type ColorMusic } from '../utils/synesthesia'
@@ -16,7 +16,11 @@ interface KeepsakeProps {
 
 export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, onSaveArchive }: KeepsakeProps) {
   const [playing, setPlaying] = useState(true)
-  const [atmos, setAtmos] = useState({ mist: false, golden: false, rain: false })
+  const [atmos, setAtmos] = useState(() => {
+    const layers = VIBE_ATMOS[card.vibe]
+    return { mist: layers.includes('mist'), golden: layers.includes('golden'), rain: layers.includes('rain') }
+  })
+  const audioSession = useRef<{ playing: boolean; atmos: Record<AtmosId, boolean> } | null>(null)
   const [note, setNote] = useState(card.note)
   const [hometown, setHometown] = useState(card.hometown)
   const [saved, setSaved] = useState(false)
@@ -66,59 +70,53 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   const zone = zoneById(card.zone)
   const vibe = vibeById(card.vibe)
 
-  // start the ambient soundtrack on entry; the vibe chosen in the studio
-  // is audibly and visibly present via its mapped atmosphere layers
   useEffect(() => {
-    let cancelled = false
-    let activeLayers: AtmosId[] = []
-    const boot = async () => {
-      await engine.unlock()
-      if (cancelled) return
+    const session = { playing: true, atmos }
+    const ids = ['mist', 'golden', 'rain'] as const
+    let confirmation: number | undefined
+    audioSession.current = session
+    void engine.unlock().then(() => {
+      if (audioSession.current !== session) return
       engine.configure(music, card.major)
-      engine.startAmbient()
-      // instant confirmation tone instead of waiting for the first pad swell
+      if (session.playing) engine.startAmbient()
       engine.playChime(0, 0.7)
-      window.setTimeout(() => {
-        if (!cancelled) engine.playChime(2, 0.5)
-      }, 180)
-      activeLayers = VIBE_ATMOS[card.vibe] ?? []
-      setAtmos({
-        mist: activeLayers.includes('mist'),
-        golden: activeLayers.includes('golden'),
-        rain: activeLayers.includes('rain'),
-      })
-      for (const id of activeLayers) engine.setAtmosphere(id, true)
-    }
-    void boot()
+      confirmation = window.setTimeout(() => engine.playChime(2, 0.5), 180)
+      for (const id of ids) engine.setAtmosphere(id, session.atmos[id])
+    })
     return () => {
-      cancelled = true
-      // clear ALL atmosphere layers (boot-time or manually toggled) so nothing leaks
-      for (const id of ['mist', 'golden', 'rain'] as AtmosId[]) engine.setAtmosphere(id, false)
+      audioSession.current = null
+      window.clearTimeout(confirmation)
+      engine.cancelChord()
+      for (const id of ids) engine.setAtmosphere(id, false)
       engine.stopAmbient()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // stop sound when leaving the view
-  useEffect(() => () => engine.stopAmbient(), [])
-
   const togglePlay = () => {
-    if (playing) {
+    const session = audioSession.current
+    if (!session) return
+    session.playing = !session.playing
+    setPlaying(session.playing)
+    if (!session.playing) {
       engine.stopAmbient()
-      setPlaying(false)
-    } else {
-      void engine.unlock().then(() => {
-        engine.configure(music, card.major)
-        engine.startAmbient()
-      })
-      setPlaying(true)
+      return
     }
+    void engine.unlock().then(() => {
+      if (audioSession.current !== session || !session.playing) return
+      engine.startAmbient()
+    })
   }
 
-  const toggleAtmos = (id: 'mist' | 'golden' | 'rain') => {
-    const next = !atmos[id]
-    setAtmos((prev) => ({ ...prev, [id]: next }))
-    void engine.unlock().then(() => engine.setAtmosphere(id, next))
+  const toggleAtmos = (id: AtmosId) => {
+    const session = audioSession.current
+    if (!session) return
+    const next = !session.atmos[id]
+    session.atmos = { ...session.atmos, [id]: next }
+    setAtmos(session.atmos)
+    void engine.unlock().then(() => {
+      if (audioSession.current === session && session.atmos[id] === next) engine.setAtmosphere(id, next)
+    })
   }
 
   const updatedCard = (): MemoryCard => ({ ...card, note: note.trim(), hometown: hometown.trim() })
@@ -175,7 +173,15 @@ export default function LivingKeepsake({ card, img, lang, onClose, onPinToMap, o
   }
 
   const pluck = (degree: number, velocity: number) => {
-    void engine.unlock().then(() => engine.playChime(degree, velocity))
+    const session = audioSession.current
+    if (!session) return
+    if (engine.isLive()) {
+      engine.playChime(degree, velocity)
+    } else {
+      void engine.unlock().then(() => {
+        if (audioSession.current === session) engine.playChime(degree, velocity)
+      })
+    }
   }
 
   const ATMO: { id: 'mist' | 'golden' | 'rain'; cn: string; en: string; icon: typeof CloudFog }[] = [

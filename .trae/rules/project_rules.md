@@ -20,6 +20,7 @@
 ## 3. Studio-Grade Web Audio DSP Rules (`src/utils/synesthesia.ts`)
 - **Zero Harsh Oscillators:** Every synth voice MUST pass through a warm low-pass `BiquadFilterNode` (`frequency: 600Hz–1600Hz`, `Q: 0.7`), a stereo feedback delay/reverb bus, and a master `DynamicsCompressorNode` (`threshold: -18dB`, `ratio: 4`).
 - **Smooth Envelopes:** Always use `linearRampToValueAtTime` (`>= 0.08s` attack) and `exponentialRampToValueAtTime` (`>= 0.6s` release) so notes never click or pop.
+- **Sample-specific envelope exception:** Recorded one-shots may use a short anti-click fade and a duration-aware tail fade to preserve their native attack and decay. The synthesized-note minimums still apply to oscillator voices. The shared low-pass, stereo delay and master compressor requirements apply to both.
 - **Autoplay Unlock:** Resume `AudioContext` immediately on the user's click on `[✨ 炼成声景明信片 / Alchemize Memory]` or any touch gesture.
 
 ## 4. Major-Specific Physics & Audio Signatures

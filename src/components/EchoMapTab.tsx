@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Compass, Music4, Trash2, X } from 'lucide-react'
 import { engine, scaleNotesByName } from '../utils/synesthesia'
 import { ZONES, majorById, zoneById, type EchoPin, type ZoneId } from '../data/echoes'
@@ -82,16 +82,18 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
   const [pulseTick, setPulseTick] = useState(0)
   const t = (cn: string, en: string) => (lang === 'zh' ? cn : en)
 
+  const replayRequest = useRef(0)
+
   // the map hums hello: one soft Dmaj9 chord per mount
   useEffect(() => {
-    let cancelled = false
+    const request = ++replayRequest.current
     void engine.unlock().then(() => {
-      if (cancelled) return
+      if (request !== replayRequest.current) return
       engine.configure({ swatches: [], scaleName: 'Dmaj9', scaleNotes: [50, 52, 57, 62, 66], bpm: 68, warmth: 0.5, brightness: 0.5 }, 'design')
       engine.playChord(0.5)
     })
     return () => {
-      cancelled = true
+      replayRequest.current++
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -114,7 +116,9 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
 
   const openPin = (pin: EchoPin) => {
     setSelected(pin)
+    const request = ++replayRequest.current
     void engine.unlock().then(() => {
+      if (request !== replayRequest.current) return
       engine.configure(
         { swatches: pin.palette, scaleName: pin.scaleName, scaleNotes: scaleNotesByName(pin.scaleName), bpm: pin.bpm, warmth: 0.5, brightness: 0.5 },
         pin.major,
@@ -237,6 +241,7 @@ export default function EchoMapTab({ lang, pins, highlightId, onDeletePin }: Map
                 className="tactile flex items-center gap-1 rounded-full bg-accent px-3 py-2 text-[12px] font-semibold text-white"
                 style={{ minHeight: 40 }}
                 onClick={() => {
+                  replayRequest.current++
                   engine.configure(
                     { swatches: selected.palette, scaleName: selected.scaleName, scaleNotes: scaleNotesByName(selected.scaleName), bpm: selected.bpm, warmth: 0.5, brightness: 0.5 },
                     selected.major,

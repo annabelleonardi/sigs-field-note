@@ -248,6 +248,7 @@ class SynesthesiaEngine {
   private scaleName = SCALES[0].name
   private timbre: Timbre = 'ai'
   private bpm = 72
+  private chordTimers: number[] = []
   private ambientTimer: number | null = null
   private ambientGain: GainNode | null = null
   private sampleBuffers: Partial<Record<InstrumentId, { midi: number; buf: AudioBuffer }[]>> = {}
@@ -301,7 +302,9 @@ class SynesthesiaEngine {
 
     this.atmosBus = ctx.createGain()
     this.atmosBus.gain.value = 1
-    this.atmosBus.connect(this.master)
+    const atmosFilter = this.warmFilter(1600)
+    this.atmosBus.connect(atmosFilter)
+    atmosFilter.connect(this.master)
 
     // stereo feedback delay / reverb bus
     this.delaySend = ctx.createGain()
@@ -333,9 +336,10 @@ class SynesthesiaEngine {
     dr.connect(pr)
     pl.connect(this.master)
     pr.connect(this.master)
-    // sends: chimes and pads feed the delay/reverb bus so audio isn't bone-dry
-    this.chimeBus.connect(this.delaySend)
-    this.padBus.connect(this.delaySend)
+    // Feed the stereo delay from the same filtered signals as the dry mix.
+    warm.connect(this.delaySend)
+    padFilter.connect(this.delaySend)
+    atmosFilter.connect(this.delaySend)
 
     this.noiseBuf = this.makeNoise(3)
   }
@@ -354,6 +358,7 @@ class SynesthesiaEngine {
   }
 
   configure(music: ColorMusic, timbre: Timbre): void {
+    this.cancelChord()
     this.notes = music.scaleNotes
     this.scaleName = music.scaleName
     this.timbre = timbre
@@ -641,8 +646,15 @@ class SynesthesiaEngine {
   /** Play the photo's color-derived chord (map pin taps / archive replay). */
   playChord(velocity = 1): void {
     if (!this.ctx) return
-    const idx = [0, 2, 4]
-    idx.forEach((d, i) => window.setTimeout(() => this.playChime(d, (0.8 - i * 0.12) * velocity), i * 90))
+    this.cancelChord()
+    this.playChime(0, 0.8 * velocity)
+    this.chordTimers = [2, 4].map((degree, i) =>
+      window.setTimeout(() => this.playChime(degree, (0.68 - i * 0.12) * velocity), (i + 1) * 90))
+  }
+
+  cancelChord(): void {
+    this.chordTimers.forEach((timer) => window.clearTimeout(timer))
+    this.chordTimers = []
   }
 
   /* ----------------------------------------------- sampled accompaniment */
@@ -732,7 +744,6 @@ class SynesthesiaEngine {
           src.connect(flt)
           flt.connect(g)
           g.connect(this.atmosBus!)
-          g.connect(this.delaySend!)
           src.start()
           gains.push(g)
           sources.push(src, lfo)
@@ -753,7 +764,6 @@ class SynesthesiaEngine {
           src.connect(flt)
           flt.connect(g)
           g.connect(this.atmosBus!)
-          g.connect(this.delaySend!)
           src.start()
           gains.push(g)
           sources.push(src)
@@ -786,7 +796,6 @@ class SynesthesiaEngine {
           flt.connect(lp)
           lp.connect(g)
           g.connect(this.atmosBus!)
-          g.connect(this.delaySend!)
           src.start()
           gains.push(g)
           sources.push(src)

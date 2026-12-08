@@ -122,7 +122,7 @@ export default function App() {
   ]
 
   return (
-    <div className="min-h-dvh w-full bg-desk md:flex md:h-dvh md:items-center md:justify-center md:gap-8 md:overflow-hidden">
+    <div className="min-h-dvh w-full bg-desk sm:flex sm:h-dvh sm:items-center sm:justify-center sm:gap-8 sm:overflow-hidden">
       {/* desktop editorial caption card */}
       <aside className="hidden w-56 shrink-0 lg:block">
         <div className="rounded-2xl border border-[#DCD7CD] bg-[#FAF8F4] p-5">
@@ -130,10 +130,10 @@ export default function App() {
             清深拾光
             <span className="mt-0.5 block font-mono text-[11px] font-medium tracking-[0.2em] text-[#E05A2B]">SIGS FIELD-NOTE</span>
           </div>
-          <p className="mt-3 text-[11px] leading-relaxed text-[#6E6A61]">
+          <p className="mt-3 text-[12px] leading-relaxed text-[#6E6A61]">
             移动优先体验 · 桌面以手机框模拟。
           </p>
-          <div className="mt-3 space-y-1.5 font-mono text-[11px] leading-relaxed text-[#6E6A61]">
+          <div className="mt-3 space-y-1.5 font-mono text-[12px] leading-relaxed text-[#6E6A61]">
             <p>01 — 拍摄或点选预设校园场景</p>
             <p>02 — 选择专业与心境，一键炼成声景</p>
             <p>03 — 在明信片上拖动手指，聆听色彩</p>
@@ -148,11 +148,11 @@ export default function App() {
       </aside>
 
       {/* phone frame */}
-      <div className="mx-auto flex h-dvh w-full flex-col overflow-hidden bg-paper md:my-auto md:h-[88dvh] md:w-[440px] md:rounded-[32px] md:border md:border-[#DCD7CD] md:shadow-2xl">
+      <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper sm:h-[88dvh] sm:w-[440px] sm:shrink-0 sm:rounded-[32px] sm:border sm:border-[#DCD7CD] sm:shadow-2xl">
         {/* screen */}
-        <div className="relative min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1 flex-col">
           {/* top bar — language toggle only */}
-          <div className="flex items-center justify-end border-b border-cardline bg-white/70 px-5 py-2">
+          <div className="flex shrink-0 items-center justify-end border-b border-cardline bg-white/70 px-5 py-2">
             <button
               onClick={() =>
                 setLang((l) => {
@@ -186,25 +186,32 @@ export default function App() {
                 onSaveArchive={saveToArchive}
               />
             </div>
-          ) : tab === 'capture' ? (
-            <CaptureTab lang={lang} onAlchemize={alchemize} />
-          ) : tab === 'map' ? (
-            <EchoMapTab lang={lang} pins={allPins} highlightId={highlightId} onDeletePin={deletePin} />
           ) : (
-            <ArchiveTab lang={lang} cards={cards} onDelete={deleteCard} />
+            <div className="relative min-h-0 flex-1 overflow-hidden">
+              {tab === 'capture' ? (
+                <CaptureTab lang={lang} onAlchemize={alchemize} />
+              ) : tab === 'map' ? (
+                <EchoMapTab lang={lang} pins={allPins} highlightId={highlightId} onDeletePin={deletePin} />
+              ) : (
+                <ArchiveTab lang={lang} cards={cards} onDelete={deleteCard} />
+              )}
+            </div>
           )}
         </div>
 
         {/* tab bar */}
         {!keepsake && (
-          <nav className="flex border-t border-cardline bg-white pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5">
+          <nav className="flex shrink-0 border-t border-cardline bg-white pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5">
             {tabs.map((tb) => {
               const active = tab === tb.id
               const Icon = tb.icon
               return (
                 <button
                   key={tb.id}
-                  onClick={() => setTab(tb.id)}
+                  onClick={() => {
+                    if (tab !== tb.id) engine.cancelChord()
+                    setTab(tb.id)
+                  }}
                   className={`tactile flex flex-1 flex-col items-center gap-0.5 py-1.5 ${active ? 'text-ink' : 'text-muted'}`}
                 >
                   <Icon size={19} strokeWidth={active ? 2.4 : 1.8} />

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, NotebookText, Play, Trash2 } from 'lucide-react'
 import { engine, scaleNotesByName } from '../utils/synesthesia'
 import { downloadPostcard, renderPostcard } from '../utils/postcard'
@@ -13,6 +13,11 @@ interface ArchiveProps {
 
 export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
   const t = (cn: string, en: string) => (lang === 'zh' ? cn : en)
+
+  const [failedDownloads, setFailedDownloads] = useState<string[]>([])
+
+  const replayRequest = useRef(0)
+  useEffect(() => () => { replayRequest.current++ }, [])
 
   const zonesVisited = useMemo(() => new Set(cards.map((c) => c.zone)).size, [cards])
   const collectedColors = useMemo(() => {
@@ -30,7 +35,9 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
   }, [cards])
 
   const replay = (card: MemoryCard) => {
+    const request = ++replayRequest.current
     void engine.unlock().then(() => {
+      if (request !== replayRequest.current) return
       engine.configure(
         { swatches: card.palette, scaleName: card.scaleName, scaleNotes: scaleNotesByName(card.scaleName), bpm: card.bpm, warmth: card.warmth, brightness: 0.5 },
         card.major,
@@ -40,9 +47,19 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
   }
 
   const redownload = async (card: MemoryCard) => {
-    const img = await loadImageFromSrc(card.thumb).catch(() => null)
-    const png = renderPostcard(card, img, lang)
-    downloadPostcard(png, `sigs-fieldnote-${card.scaleName.replace(/\s/g, '')}-${new Date(card.createdAt).toISOString().slice(0, 10)}.png`)
+    setFailedDownloads((ids) => ids.filter((id) => id !== card.id))
+    const filename = `sigs-fieldnote-${card.scaleName.replace(/\s/g, '')}-${new Date(card.createdAt).toISOString().slice(0, 10)}.png`
+    for (const src of new Set([card.photoSrc, card.thumb])) {
+      if (!src) continue
+      try {
+        const img = await loadImageFromSrc(src)
+        downloadPostcard(renderPostcard(card, img, lang), filename)
+        return
+      } catch {
+        // The original can be missing or revoked. Try the stored thumbnail next.
+      }
+    }
+    setFailedDownloads((ids) => ids.includes(card.id) ? ids : [...ids, card.id])
   }
 
   return (
@@ -149,9 +166,14 @@ export default function ArchiveTab({ lang, cards, onDelete }: ArchiveProps) {
                       className="tactile flex flex-1 items-center justify-center gap-1 rounded-lg border border-cardline bg-paper py-2 text-[12px] font-medium"
                     >
                       <Download size={11} className="text-accent" />
-                      PNG
+                      {failedDownloads.includes(card.id) ? t('重试', 'Retry') : 'PNG'}
                     </button>
                   </div>
+                  {failedDownloads.includes(card.id) && (
+                    <p role="status" className="mt-2 text-[12px] text-muted">
+                      {t('照片暂时无法载入，请重试。', 'Could not load the photo. Try again.')}
+                    </p>
+                  )}
                 </div>
               </div>
             )
