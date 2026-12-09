@@ -157,7 +157,7 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
         <section className="min-w-0">
           {studyMode
             ? <PalaceStudy study={study} cards={memories} selected={selectedZone} journeyCards={journeyOrder} activeChapter={chapter ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />
-            : <CampusDiorama cards={memories} selected={selectedZone} journeyCards={journeyOrder} activeChapter={chapter ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
+            : <CampusDiorama cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
           {!studyMode && <h2 className="mb-2 mt-5 font-serif text-lg font-semibold">{t('其他记忆地点', 'Other memory locations')}</h2>}
           <div className={`grid gap-2 ${studyMode ? 'mt-4 grid-cols-2' : 'grid-cols-2 md:grid-cols-3'}`} aria-label={t('校园角落', 'Campus places')}>
             {zones.filter((entry) => studyMode || !CAMPUS_ANCHORS.some(({ zone }) => zone === entry.id)).map((entry) => {
