@@ -316,7 +316,15 @@ class SynesthesiaEngine {
   /** Create/resume the AudioContext. Safe to call on every gesture. */
   async unlock(): Promise<void> {
     if (!this.ctx) this.buildGraph()
-    if (this.ctx!.state === 'suspended') await this.ctx!.resume()
+    const ctx = this.ctx!
+    const resume = ctx.state === 'running' ? undefined : ctx.resume()
+    // Safari needs a source to start within the gesture that opens the audio route.
+    const source = ctx.createBufferSource()
+    source.buffer = ctx.createBuffer(1, 1, 22050)
+    source.connect(ctx.destination)
+    source.onended = () => source.disconnect()
+    source.start(0)
+    if (resume) await resume
     this.preloadTimbre()
     // preload EVERY instrument on the first gesture (~576KB local, parallel) —
     // otherwise the first 2-3 clicks play the oscillator fallback and then
@@ -997,12 +1005,13 @@ class SynesthesiaEngine {
           src.start()
           gains.push(g)
           sources.push(src)
-          const timer = window.setInterval(() => {
-            if (this.ctx && this.atmosGains['rain'] && Math.random() < 0.7) {
+          const scheduleDrop = () => {
+            this.atmosTimers.rain = window.setTimeout(() => {
               this.droplet()
-            }
-          }, 900)
-          this.atmosTimers['rain'] = timer
+              scheduleDrop()
+            }, 700 + Math.random() * 500)
+          }
+          scheduleDrop()
           break
         }
       }
@@ -1032,17 +1041,17 @@ class SynesthesiaEngine {
     if (!this.ctx) return
     const ctx = this.ctx
     const t = ctx.currentTime
-    const f = 800 + Math.random() * 1400
+    const degree = Math.floor(Math.random() * this.notes.length)
+    const f = midiToFreq(this.notes[degree]) * 2
     const o = ctx.createOscillator()
     o.type = 'sine'
-    o.frequency.setValueAtTime(f * 1.6, t)
-    o.frequency.exponentialRampToValueAtTime(f, t + 0.08)
+    o.frequency.setValueAtTime(f, t)
     const g = ctx.createGain()
-    this.env(g, 0.05, 0.08, 0.02, 0.5, t)
+    this.env(g, 0.035, 0.08, 0.02, 1.1, t)
     o.connect(g)
     g.connect(this.atmosBus!)
     o.start(t)
-    o.stop(t + 1)
+    o.stop(t + 1.2)
   }
 }
 

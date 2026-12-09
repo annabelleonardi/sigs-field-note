@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Aperture, Languages, NotebookText } from 'lucide-react'
+import { Aperture, Languages, NotebookText, X } from 'lucide-react'
 import CaptureTab, { type CaptureDraftInput } from './components/CaptureTab'
 import LivingKeepsake from './components/LivingKeepsake'
 import type { Study } from './components/PalaceStudies'
 import MemoryPalace from './components/MemoryPalace'
 import { loadMemoryPhoto, readSharedMemory } from './utils/memory'
 import { engine, analyzePhoto } from './utils/synesthesia'
+import { loadProfile } from './utils/profile'
 import { makeThumb } from './utils/postcard'
 import { loadArchive, saveArchive, type EchoPin, type MajorId, type MemoryCard, type VibeId, type ZoneId } from './data/echoes'
 
@@ -25,14 +26,15 @@ export default function App() {
       return 'zh'
     }
   })
-  const [major, setMajor] = useState<MajorId>('ai')
-  const [vibe, setVibe] = useState<VibeId>('focus')
+  const [major, setMajor] = useState<MajorId>(() => loadProfile().major ?? 'ai')
+  const [vibe, setVibe] = useState<VibeId>(() => loadProfile().vibe ?? 'focus')
   const [studyMode] = useState(() => new URLSearchParams(location.search).has('studies'))
   const [shared, setShared] = useState(readSharedMemory)
   const [tab, setTab] = useState<Tab>(studyMode || shared ? 'palace' : 'capture')
   const [zone, setZone] = useState<ZoneId | null>(null)
   const [notice, setNotice] = useState<'photo' | 'storage' | null>(null)
   const [opening, setOpening] = useState(false)
+  const [showSoundHint, setShowSoundHint] = useState(false)
   const openRequest = useRef(0)
   const palaceScroll = useRef(0)
   const studyPreference = useRef<{ study: Study; examples: boolean }>({ study: 'diorama', examples: studyMode })
@@ -65,12 +67,31 @@ export default function App() {
     return () => window.removeEventListener('hashchange', readLink)
   }, [])
 
-  // autoplay unlock on any first gesture
+  // Retry on touchend so Safari can unlock audio when the tap finishes.
   useEffect(() => {
-    const unlock = () => void engine.unlock()
+    let firstTapCheck: number | undefined
+    const unlock = () => {
+      void engine.unlock().catch(() => {})
+      if (firstTapCheck === undefined) {
+        firstTapCheck = window.setTimeout(() => setShowSoundHint(!engine.isLive()), 250)
+      }
+    }
     window.addEventListener('pointerdown', unlock, { once: true })
-    return () => window.removeEventListener('pointerdown', unlock)
+    window.addEventListener('touchend', unlock, { once: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('touchend', unlock)
+      window.clearTimeout(firstTapCheck)
+    }
   }, [])
+
+  useEffect(() => {
+    if (!showSoundHint) return
+    const timer = window.setInterval(() => {
+      if (engine.isLive()) setShowSoundHint(false)
+    }, 100)
+    return () => window.clearInterval(timer)
+  }, [showSoundHint])
 
   const alchemize = (draft: CaptureDraftInput) => {
     const music = analyzePhoto(draft.img)
@@ -229,6 +250,16 @@ export default function App() {
         ) : null}
       </main>
       {!keepsake && navigation(false)}
+      {showSoundHint && (
+        <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-cardline bg-paper px-2 text-xs text-ink shadow-md">
+          <button type="button" className="tactile px-2 py-2" onClick={() => void engine.unlock().catch(() => {})}>
+            轻触开启声音 / Tap for sound
+          </button>
+          <button type="button" className="tactile p-2" aria-label={lang === 'zh' ? '关闭声音提示' : 'Dismiss sound hint'} onClick={() => setShowSoundHint(false)}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
