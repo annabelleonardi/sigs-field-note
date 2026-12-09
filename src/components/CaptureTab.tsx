@@ -295,13 +295,6 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
                 <div className="mt-0.5 truncate text-[11px] text-muted">
                   {t('音色签名', 'Timbre')} · {t(majorById(major).timbreCN, majorById(major).timbreEN)}
                 </div>
-                <div className="mt-1 truncate font-mono text-[11px] tracking-wide text-muted/80">
-                  {t('氛围', 'Mood layer')} ·{' '}
-                  {(VIBE_ATMOS[vibe] as AtmosId[])
-                    .map((id) => ATMOS_LABEL[id])
-                    .map((label) => t(label[0], label[1]))
-                    .join(' + ')}
-                </div>
               </div>
             </div>
 
@@ -323,6 +316,13 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
                 </button>
               ))}
             </div>
+
+            <p className="text-[12px] text-muted" aria-live="polite">
+              {t(
+                `回忆将伴着${VIBE_ATMOS[vibe].map((id) => ATMOS_LABEL[id][0]).join('与')}醒来`,
+                `Your memory opens with ${VIBE_ATMOS[vibe].map((id) => ATMOS_LABEL[id][1]).join(' & ')}`,
+              )}
+            </p>
 
             <h2 className="mt-3 text-sm font-semibold">{t('校园角落', 'Campus location')}</h2>
             <div className="no-scrollbar flex snap-x gap-2 overflow-x-auto py-2 lg:flex-wrap">
@@ -388,9 +388,9 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
 }
 
 const ATMOS_LABEL: Record<AtmosId, [string, string]> = {
-  mist: ['晨雾', 'Mist'],
-  golden: ['落日', 'Golden'],
-  rain: ['夜雨', 'Night Rain'],
+  mist: ['晨雾', 'morning mist'],
+  golden: ['落日', 'sunset glow'],
+  rain: ['夜雨', 'night rain'],
 }
 
 function paletteFor(m: ParticleStyle): string {
