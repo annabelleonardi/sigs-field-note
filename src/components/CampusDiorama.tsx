@@ -7,12 +7,16 @@ import './campus-diorama.css'
  * user-selected variant). Geographic features are approximate — the caption
  * says 灵感源自官方平面图 (inspired by), not "based on".
  */
-export const CAMPUS_ANCHORS = [
+const CAMPUS_ANCHORS = [
   { zone: 'sports', x: 16, y: 64 },
   { zone: 'info', x: 53, y: 84 },
   { zone: 'dasha', x: 28, y: 92 },
-  { zone: 'pkU', x: 96, y: 46 },
-  { zone: 'hit', x: 68, y: 92 },
+  { zone: 'lychee', x: 22, y: 55 },
+  { zone: 'hbuilding', x: 58, y: 62 },
+  { zone: 'metro', x: 94, y: 75 },
+  { zone: 'dorms', x: 90, y: 93, direction: 'southeast' },
+  { zone: 'pkU', x: 96, y: 46, direction: 'east' },
+  { zone: 'hit', x: 68, y: 92, direction: 'south' },
 ] as const
 
 const MAP_LABELS = [
@@ -20,36 +24,10 @@ const MAP_LABELS = [
   { text: '信息大楼', x: 28, y: 30 },
   { text: '学思楼', x: 48, y: 72 },
   { text: '海洋大楼', x: 66, y: 52 },
-  { text: '大沙河', x: 13, y: 95, className: 'map-label-river' },
+  { text: '大沙河', x: 13, y: 95 },
   { text: '鸭子湖', x: 40, y: 56 },
-  { text: 'C栋', x: 36, y: 40 },
-  { text: 'H楼', x: 58, y: 62 },
-  { text: '荔枝林道', x: 22, y: 55, className: 'map-label-above' },
-  { text: '大学城站', x: 94, y: 75, className: 'map-label-right' },
-]
-
-const EDGE_MARKERS = [
-  { zone: 'pkU', x: 96, y: 42, direction: 'east' },
-  { zone: 'hit', x: 68, y: 96, direction: 'south' },
-  { zone: 'dorms', x: 90, y: 93, direction: 'southeast' },
+  { text: 'C栋', x: 38, y: 33 },
 ] as const
-
-function EdgeMarker({ label, x, y, direction }: {
-  label: string
-  x: number
-  y: number
-  direction: 'east' | 'south' | 'southeast'
-}) {
-  return (
-    <span className="map-label map-edge-marker" data-direction={direction}
-      style={{ '--anchor-x': `${x}%`, '--anchor-y': `${y}%` } as CSSProperties}>
-      {label}
-      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-        <path d="m4 2 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </span>
-  )
-}
 
 interface CampusDioramaProps {
   cards: MemoryCard[]
@@ -66,14 +44,10 @@ export default function CampusDiorama({ cards, selected, playingZone, highlightZ
       <div className="campus-map">
         <div className="campus-tableau">
           <img src="/presets/campus-map.jpg" alt="" loading="lazy" />
-          {MAP_LABELS.map(({ text, x, y, className }) => (
-            <span key={text} className={`map-label ${className ?? ''}`}
+          {MAP_LABELS.map(({ text, x, y }) => (
+            <span key={text} className="map-label"
               style={{ '--anchor-x': `${x}%`, '--anchor-y': `${y}%` } as CSSProperties}>{text}</span>
           ))}
-          {EDGE_MARKERS.map(({ zone, x, y, direction }) => {
-            const place = zoneById(zone)
-            return <EdgeMarker key={zone} label={lang === 'zh' ? place.cn : place.en} x={x} y={y} direction={direction} />
-          })}
           {/* compass */}
           <svg className="map-compass" viewBox="0 0 40 46" aria-hidden="true">
             <circle cx={20} cy={24} r={15} fill="rgba(250,248,244,.75)" stroke="#E5E0D6" />
@@ -82,17 +56,25 @@ export default function CampusDiorama({ cards, selected, playingZone, highlightZ
           </svg>
         </div>
         <div className="campus-anchors">
-          {CAMPUS_ANCHORS.map(({ zone, x, y }) => {
+          {CAMPUS_ANCHORS.map((anchor) => {
+            const { zone, x, y } = anchor
+            const direction = 'direction' in anchor ? anchor.direction : undefined
             const place = zoneById(zone)
             const count = cards.filter((card) => card.zone === zone).length
             const label = lang === 'zh' ? place.cn : place.en
             return (
               <button key={zone} onClick={() => onSelect(zone)} aria-pressed={selected === zone}
                 aria-label={lang === 'zh' ? `${label}，${count} 段记忆` : `${label}, ${count} ${count === 1 ? 'memory' : 'memories'}`}
-                data-zone={zone} data-lit={count > 0} data-sounding={playingZone === zone}
+                data-zone={zone} data-direction={direction} data-lit={count > 0} data-sounding={playingZone === zone}
                 className={`campus-anchor ${highlightZone === zone ? 'new-memory-light' : ''}`}
                 style={{ '--anchor-x': `${x}%`, '--anchor-y': `${y}%` } as CSSProperties}>
-                <span>{label}</span><span className="campus-count">{count}</span>
+                <span>{label}</span>
+                <span className="campus-count">{count}</span>
+                {direction && (
+                  <svg className="campus-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                    <path d="m4 2 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
               </button>
             )
           })}
