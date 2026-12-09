@@ -25,7 +25,6 @@ const MAP_LABELS = [
   { text: '信息大楼', x: 28, y: 30 },
   { text: '学思楼', x: 48, y: 72 },
   { text: '海洋大楼', x: 66, y: 52 },
-  { text: '大沙河', x: 13, y: 95 },
   { text: 'C栋', x: 38, y: 33 },
 ] as const
 
