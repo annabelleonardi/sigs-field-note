@@ -40,6 +40,7 @@
 .campus-diorama figcaption a { text-decoration:underline; text-underline-offset:.18em; color:#60246c; }
 @media (width < 640px) {
   .map-label:not(.map-label-river,.map-edge-marker) { display:none; }
+  .map-label-river { left:.4rem; top:auto; bottom:.4rem; translate:none; }
   .map-edge-marker[data-direction="southeast"] { translate:-80% -50%; }
   .campus-anchors {
     position:static; display:flex; gap:.5rem; overflow-x:auto;

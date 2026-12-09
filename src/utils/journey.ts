@@ -18,6 +18,13 @@ const HARMONY = [[50, 57, 61, 66], [47, 54, 57, 62], [43, 50, 57, 66], [45, 52, 
 const ENDING = [50, 57, 62, 66]
 const MOTIF = [66, 64, 62, 69]
 const TIMING = [0.5, 1.25, 2.5, 3.25]
+const D_MAJOR = [0, 2, 4, 5, 7, 9, 11]
+
+function harmonyBelow(midi: number): number {
+  const degree = D_MAJOR.indexOf((midi - 2) % 12)
+  const third = degree + 2
+  return midi + D_MAJOR[third % 7] + (third >= 7 ? 12 : 0) - D_MAJOR[degree] - 12
+}
 
 export function arrangeJourney(cards: MemoryCard[]): JourneyPlan {
   const ordered = [...cards].sort((a, b) => a.createdAt - b.createdAt)
@@ -40,6 +47,7 @@ export function arrangeJourney(cards: MemoryCard[]): JourneyPlan {
       backingBeats.forEach((offset, i) => {
         notes.push({ beat: beat + offset, midi: chord[i], velocity: (i === 0 ? 0.48 : 0.32) * intensity, voice: 'backing' })
       })
+      const melodyStart = notes.length
       if (bar === 0) {
         MOTIF.forEach((midi, i) => notes.push({
           beat: beat + TIMING[i], midi: midi + (card.major === 'habitat' || card.major === 'other' ? -12 : 0),
@@ -54,6 +62,13 @@ export function arrangeJourney(cards: MemoryCard[]): JourneyPlan {
       } else {
         notes.push({ beat: beat + 0.5, midi: last ? 62 : 64, velocity: 0.46 * intensity, voice: card.major })
         if (last) notes.push({ beat: beat + 2.75, midi: 74, velocity: 0.28, voice: card.major })
+      }
+      if (index > 0) {
+        const melody = notes.slice(melodyStart)
+        for (const offset of [0.75, 2.75]) {
+          const motif = melody.reduce((previous, note) => note.beat <= beat + offset ? note : previous, melody[0])
+          notes.push({ beat: beat + offset, midi: harmonyBelow(motif.midi), velocity: 0.35, voice: card.major })
+        }
       }
     })
   })
