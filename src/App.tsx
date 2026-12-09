@@ -4,7 +4,6 @@ import CaptureTab, { type CaptureDraftInput } from './components/CaptureTab'
 import LivingKeepsake from './components/LivingKeepsake'
 import type { Study } from './components/PalaceStudies'
 import MemoryPalace from './components/MemoryPalace'
-import AudioDebug from './components/AudioDebug'
 import { loadMemoryPhoto, readSharedMemory } from './utils/memory'
 import { engine, analyzePhoto } from './utils/synesthesia'
 import { loadProfile } from './utils/profile'
@@ -36,6 +35,7 @@ export default function App() {
   const [notice, setNotice] = useState<'photo' | 'storage' | null>(null)
   const [opening, setOpening] = useState(false)
   const [showSoundHint, setShowSoundHint] = useState(false)
+  const [showIosMuteHint, setShowIosMuteHint] = useState(false)
   const openRequest = useRef(0)
   const palaceScroll = useRef(0)
   const studyPreference = useRef<{ study: Study; examples: boolean }>({ study: 'diorama', examples: studyMode })
@@ -83,6 +83,18 @@ export default function App() {
       window.removeEventListener('pointerdown', unlock)
       window.removeEventListener('touchend', unlock)
       window.clearTimeout(firstTapCheck)
+    }
+  }, [])
+
+  // iOS mutes Web Audio via the hardware silent switch even when the context
+  // runs fine — show a one-time, dismissible unmute hint on iPhones.
+  useEffect(() => {
+    if (!/iPhone|iPod/i.test(navigator.userAgent)) return
+    const timer = window.setTimeout(() => setShowIosMuteHint(true), 4000)
+    const autoHide = window.setTimeout(() => setShowIosMuteHint(false), 12000)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(autoHide)
     }
   }, [])
 
@@ -201,7 +213,6 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col bg-paper">
-      {new URLSearchParams(window.location.search).has('audiodebug') && <AudioDebug />}
       <header className="shrink-0 border-b border-cardline">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-2 lg:px-10 lg:py-4">
           <div className="flex items-baseline gap-2 lg:gap-4">
@@ -258,6 +269,16 @@ export default function App() {
             轻触开启声音 / Tap for sound
           </button>
           <button type="button" className="tactile p-2" aria-label={lang === 'zh' ? '关闭声音提示' : 'Dismiss sound hint'} onClick={() => setShowSoundHint(false)}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {showIosMuteHint && (
+        <div className="fixed bottom-20 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-1 rounded-full border border-cardline bg-paper px-3 py-2 text-xs text-ink shadow-md">
+          <span className="whitespace-normal">
+            {lang === 'zh' ? '听不到声音？iPhone 静音开关会静音网页合成音，请关闭静音' : 'No sound? The iPhone silent switch mutes web audio — flip it off'}
+          </span>
+          <button type="button" className="tactile p-2" aria-label={lang === 'zh' ? '关闭提示' : 'Dismiss hint'} onClick={() => setShowIosMuteHint(false)}>
             <X size={14} aria-hidden="true" />
           </button>
         </div>
