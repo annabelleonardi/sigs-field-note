@@ -6,6 +6,7 @@ import type { Study } from './components/PalaceStudies'
 import MemoryPalace from './components/MemoryPalace'
 import { loadMemoryPhoto, readSharedMemory } from './utils/memory'
 import { engine, analyzePhoto } from './utils/synesthesia'
+import { loadProfile } from './utils/profile'
 import { makeThumb } from './utils/postcard'
 import { loadArchive, saveArchive, type EchoPin, type MajorId, type MemoryCard, type VibeId, type ZoneId } from './data/echoes'
 
@@ -25,8 +26,8 @@ export default function App() {
       return 'zh'
     }
   })
-  const [major, setMajor] = useState<MajorId>('ai')
-  const [vibe, setVibe] = useState<VibeId>('focus')
+  const [major, setMajor] = useState<MajorId>(() => loadProfile().major ?? 'ai')
+  const [vibe, setVibe] = useState<VibeId>(() => loadProfile().vibe ?? 'focus')
   const [studyMode] = useState(() => new URLSearchParams(location.search).has('studies'))
   const [shared, setShared] = useState(readSharedMemory)
   const [tab, setTab] = useState<Tab>(studyMode || shared ? 'palace' : 'capture')

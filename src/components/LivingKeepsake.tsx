@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, CloudFog, Download, Bookmark, Pause, Play, Sparkles, Sunrise } from 'lucide-react'
 import LivingPostcardCanvas from './LivingPostcardCanvas'
 import { engine, scaleNotesByName, VIBE_ATMOS, type AtmosId, type ColorMusic } from '../utils/synesthesia'
+import { initialHometown, rememberHometown } from '../utils/profile'
 import { sharedMemoryUrl } from '../utils/memory'
 import { renderPostcard, downloadPostcard } from '../utils/postcard'
 import { MAJORS, VIBES, arrangementTempo, majorById, scaleLabel, vibeById, zoneById, type SaveResult, type MajorId, type MemoryCard, type VibeId } from '../data/echoes'
@@ -23,7 +24,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
   const announced = useRef(false)
   const audioSession = useRef<{ playing: boolean; atmos: Record<AtmosId, boolean> } | null>(null)
   const [note, setNote] = useState(card.note)
-  const [hometown, setHometown] = useState(card.hometown)
+  const [hometown, setHometown] = useState(() => initialHometown(card))
   const [saved, setSaved] = useState<SaveResult | null>(null)
   const [copied, setCopied] = useState(false)
   const [hasPlayed, setHasPlayed] = useState(false)
@@ -118,18 +119,24 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
         const file = new File([blob], filename, { type: 'image/png' })
         if ('ontouchstart' in window && navigator.canShare?.({ files: [file] })) {
           await navigator.share({ files: [file], title: '清深拾光' })
+          rememberHometown(c)
           return
         }
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return
       }
       downloadPostcard(png, filename)
+      rememberHometown(c)
     })()
   }
 
   const shareUrl = sharedMemoryUrl(updatedCard())
   const save = () => {
-    if (!card.legacyPreview) setSaved(onSaveMemory(updatedCard()))
+    if (card.legacyPreview) return
+    const memory = updatedCard()
+    const result = onSaveMemory(memory)
+    if (result !== 'failed') rememberHometown(memory)
+    setSaved(result)
   }
 
   const pluck = (degree: number, velocity: number) => {
