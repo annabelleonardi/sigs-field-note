@@ -1,4 +1,5 @@
 .campus-diorama { margin:0; }
+.campus-map, .campus-anchors { display:contents; }
 .campus-tableau { position:relative; isolation:isolate; aspect-ratio:1400/742; border-radius:.5rem; overflow:hidden; background:#FAF8F4; border:1px solid #E5E0D6; }
 .campus-tableau img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .map-overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
@@ -24,6 +25,15 @@
 .campus-count { border-inline-start:1px solid currentColor; padding-inline-start:.35rem; font-variant-numeric:tabular-nums; }
 .campus-diorama figcaption { margin:.55rem 0 0; color:#695f59; font-size:.75rem; }
 .campus-diorama figcaption a { text-decoration:underline; text-underline-offset:.18em; color:#60246c; }
-@media(max-width:420px) {
-  .campus-anchor { padding-inline:.4rem; gap:.25rem; font-size:.62rem; min-height:36px; }
+@media (width < 640px) {
+  .campus-tableau { aspect-ratio:auto; }
+  .campus-map { display:block; position:relative; aspect-ratio:1400/742; overflow:hidden; }
+  .map-label:not(.map-label-river) { display:none; }
+  .map-label-river { left:.4rem; top:auto; bottom:.4rem; translate:none; }
+  .campus-anchors { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; padding:.5rem; }
+  .campus-anchor {
+    position:static; translate:none; justify-content:center;
+    padding-inline:.4rem; gap:.25rem; min-block-size:40px; min-inline-size:40px;
+    white-space:normal; overflow-wrap:anywhere; line-height:1.2;
+  }
 }

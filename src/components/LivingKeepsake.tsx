@@ -177,7 +177,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
       </div>
 
       {/* control sheet */}
-      <div className="scroll-thin max-h-[46%] overflow-y-auto rounded-t-3xl border-t border-cardline bg-paper px-5 pb-5 pt-4 lg:max-h-none lg:rounded-none lg:border-l lg:border-t-0 lg:pl-6 lg:pr-0">
+      <div className="scroll-thin max-h-[46%] overflow-y-auto rounded-t-3xl border-t border-cardline bg-paper px-5 pb-5 pt-4 max-sm:scroll-pb-[env(safe-area-inset-bottom)] max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] lg:max-h-none lg:rounded-none lg:border-l lg:border-t-0 lg:pl-6 lg:pr-0">
         <h1 className="mb-2 hidden font-serif text-3xl font-semibold lg:block">{t(zone.cn, zone.en)}</h1>
         <p className="mb-5 hidden text-sm text-muted lg:block">{t('在照片上演奏，然后为此刻留下一句话。', 'Play the photograph, then leave a line for this moment.')}</p>
         {/* synesthesia strip */}
