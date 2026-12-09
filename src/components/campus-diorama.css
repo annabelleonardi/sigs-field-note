@@ -1,6 +1,6 @@
 .campus-diorama { margin:0; }
-.campus-tableau { position:relative; isolation:isolate; aspect-ratio:1400/742; border-radius:.5rem; overflow:hidden; background:#f6f1e6; }
-.campus-tableau img { display:block; width:100%; height:100%; object-fit:cover; }
+.campus-tableau { position:relative; isolation:isolate; aspect-ratio:1400/742; border-radius:.5rem; overflow:hidden; background:#FAF8F4; border:1px solid #E5E0D6; }
+.campus-map-svg { display:block; width:100%; height:100%; }
 .campus-anchor {
   position:absolute; left:var(--anchor-x); top:var(--anchor-y); translate:-50% -50%;
   display:flex; align-items:center; gap:.35rem; min-height:44px; padding:.3rem .65rem;
