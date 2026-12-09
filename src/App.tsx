@@ -4,6 +4,7 @@ import CaptureTab, { type CaptureDraftInput } from './components/CaptureTab'
 import LivingKeepsake from './components/LivingKeepsake'
 import type { Study } from './components/PalaceStudies'
 import MemoryPalace from './components/MemoryPalace'
+import AudioDebug from './components/AudioDebug'
 import { loadMemoryPhoto, readSharedMemory } from './utils/memory'
 import { engine, analyzePhoto } from './utils/synesthesia'
 import { loadProfile } from './utils/profile'
@@ -200,6 +201,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col bg-paper">
+      {new URLSearchParams(window.location.search).has('audiodebug') && <AudioDebug />}
       <header className="shrink-0 border-b border-cardline">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-2 lg:px-10 lg:py-4">
           <div className="flex items-baseline gap-2 lg:gap-4">

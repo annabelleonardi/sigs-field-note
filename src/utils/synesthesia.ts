@@ -1053,6 +1053,26 @@ class SynesthesiaEngine {
     o.start(t)
     o.stop(t + 1.2)
   }
+
+  debugState(): AudioDebugState {
+    if (!this.ctx) return { ctxState: 'no-context', isLive: false }
+    return { ctxState: this.ctx.state, isLive: this.ctx.state === 'running' }
+  }
+
+  /** Raw test tone straight to ctx.destination — bypasses the entire graph. */
+  debugTone(): void {
+    if (!this.ctx) this.buildGraph()
+    const ctx = this.ctx!
+    void ctx.resume()
+    const o = ctx.createOscillator()
+    o.frequency.value = 440
+    const g = ctx.createGain()
+    g.gain.value = 0.4
+    o.connect(g)
+    g.connect(ctx.destination)
+    o.start()
+    o.stop(ctx.currentTime + 0.6)
+  }
 }
 
 export const engine = new SynesthesiaEngine()
@@ -1115,3 +1135,11 @@ export async function captureAmbientEnergy(onProgress?: (p: number) => void, sig
     if (ctx) void ctx.close()
   }
 }
+
+/* ------------------------------------------- temporary audio diagnostics (remove before submission) */
+
+export interface AudioDebugState {
+  ctxState: string
+  isLive: boolean
+}
+
