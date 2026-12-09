@@ -74,6 +74,72 @@
 @media(max-width:600px) {
   .palace-study--landscape { grid-template-columns:1fr 1fr; }
   .palace-study--landscape .palace-place:first-child { grid-row:auto; grid-column:span 2; min-height:235px; }
-  .palace-study--landscape .palace-place:last-child { grid-column:span 2; }
+  .palace-study--landscape .palace-place:last-of-type { grid-column:span 2; }
 }
 .place-reflection { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:28ch; margin:.15rem 0; font:italic .83rem/1.35 var(--font-serif); }
+
+.journey-memory {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  width: max-content;
+  max-width: min(12rem, 80%);
+  pointer-events: none;
+}
+.journey-memory-map {
+  left: clamp(4.25rem, var(--anchor-x), calc(100% - 6rem));
+  top: calc(var(--anchor-y) - 1.65rem);
+  translate: -35% -100%;
+  max-width: min(12rem, 65%);
+}
+.journey-memory-study { left: .5rem; top: .5rem; }
+.journey-memory-fallback { left: .6rem; top: .6rem; }
+.journey-memory-card {
+  grid-area: 1 / 1;
+  align-self: end;
+  padding: .45rem .65rem;
+  border: 1px solid var(--color-cardline);
+  border-radius: .4rem;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  box-shadow: 0 3px 10px #28201730;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity .28s ease, transform .28s ease, visibility 0s linear .28s;
+}
+.journey-memory-card[data-active="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.journey-memory-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 600 .85rem/1.25 var(--font-serif);
+}
+.journey-memory-card small {
+  display: block;
+  margin-top: .2rem;
+  color: var(--color-muted);
+  font-size: .68rem;
+}
+.campus-anchor[data-sounding="true"],
+.palace-place[data-sounding="true"],
+.journey-location[data-sounding="true"] {
+  animation: journey-sounding 1.8s ease-in-out infinite;
+}
+@keyframes journey-sounding {
+  0%, 100% { box-shadow: 0 0 0 1px #e7b87b99; }
+  50% { box-shadow: 0 0 0 4px #e7b87b66, 0 0 16px #e7b87ba6; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey-memory-card { transition: none; transform: none; }
+  .campus-anchor[data-sounding="true"],
+  .palace-place[data-sounding="true"],
+  .journey-location[data-sounding="true"] { animation: none; }
+}

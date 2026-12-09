@@ -32,6 +32,19 @@ const SCALES: { name: string; notes: number[]; warmth: number }[] = [
   { name: 'Pelog', notes: [48, 49, 52, 54, 56, 60, 61, 64, 66], warmth: 0.55 },
 ]
 
+const MASTER_GAIN = 0.9
+const PAD_CUTOFF = 950
+
+function dailyPhotoSeed(swatches: string[], date = new Date()): number {
+  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-')
+  const key = `${swatches.join(',').toLowerCase()}|${day}`
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i++) {
+    hash = Math.imul(hash ^ key.charCodeAt(i), 16777619)
+  }
+  return hash >>> 0
+}
+
 const midiToFreq = (m: number) => 440 * Math.pow(2, (m - 69) / 12)
 
 /** Recover scale note frequencies from a stored scale name. */
@@ -276,7 +289,7 @@ class SynesthesiaEngine {
   private chimeBus: GainNode | null = null
   private padBus: GainNode | null = null
   private atmosBus: GainNode | null = null
-  private delaySend: GainNode | null = null
+  private padFilter: BiquadFilterNode | null = null
 
   private atmosGains: Partial<Record<AtmosId, GainNode[]>> = {}
   private atmosSources: Partial<Record<AtmosId, AudioScheduledSourceNode[]>> = {}
@@ -292,6 +305,11 @@ class SynesthesiaEngine {
   private journey: { output?: GainNode; timer?: number; sources: AudioBufferSourceNode[] } | null = null
   private ambientTimer: number | null = null
   private ambientGain: GainNode | null = null
+  private ambientLfo: OscillatorNode | null = null
+  private ambientDepths: GainNode[] = []
+  private swatches: string[] = []
+  private ambientSeed = 0
+  private ambientDay: Date | null = null
   private sampleBuffers: Partial<Record<InstrumentId, { midi: number; buf: AudioBuffer }[]>> = {}
   private sampleLoading: Partial<Record<InstrumentId, Promise<void>>> = {}
 
@@ -322,7 +340,7 @@ class SynesthesiaEngine {
     this.compressor.connect(ctx.destination)
 
     this.master = ctx.createGain()
-    this.master.gain.value = 0.9
+    this.master.gain.value = MASTER_GAIN
     this.master.connect(this.compressor)
 
     // shared warm voice low-pass
@@ -336,9 +354,9 @@ class SynesthesiaEngine {
     this.chimeBus.connect(warm)
 
     // pad has its own warmer filter
-    const padFilter = ctx.createBiquadFilter()
+    const padFilter = this.padFilter = ctx.createBiquadFilter()
     padFilter.type = 'lowpass'
-    padFilter.frequency.value = 950
+    padFilter.frequency.value = PAD_CUTOFF
     padFilter.Q.value = 0.7
     padFilter.connect(this.master)
     this.padBus = ctx.createGain()
@@ -352,8 +370,8 @@ class SynesthesiaEngine {
     atmosFilter.connect(this.master)
 
     // stereo feedback delay / reverb bus
-    this.delaySend = ctx.createGain()
-    this.delaySend.gain.value = 0.28
+    const delaySend = ctx.createGain()
+    delaySend.gain.value = 0.28
     const dl = ctx.createDelay(2)
     dl.delayTime.value = 0.42
     const dr = ctx.createDelay(2)
@@ -369,8 +387,8 @@ class SynesthesiaEngine {
     pl.pan.value = -0.6
     const pr = ctx.createStereoPanner()
     pr.pan.value = 0.6
-    this.delaySend.connect(dl)
-    this.delaySend.connect(dr)
+    delaySend.connect(dl)
+    delaySend.connect(dr)
     dl.connect(damp)
     dr.connect(damp)
     damp.connect(fbl)
@@ -382,11 +400,37 @@ class SynesthesiaEngine {
     pl.connect(this.master)
     pr.connect(this.master)
     // Feed the stereo delay from the same filtered signals as the dry mix.
-    warm.connect(this.delaySend)
-    padFilter.connect(this.delaySend)
-    atmosFilter.connect(this.delaySend)
+    warm.connect(delaySend)
+    padFilter.connect(delaySend)
+    atmosFilter.connect(delaySend)
+
+    // Parallel room send from the same filtered chime and pad paths.
+    const reverbSend = ctx.createGain()
+    reverbSend.gain.value = 0.18
+    const reverb = ctx.createConvolver()
+    reverb.buffer = this.makeRoomImpulse()
+    warm.connect(reverbSend)
+    padFilter.connect(reverbSend)
+    reverbSend.connect(reverb)
+    reverb.connect(this.master)
 
     this.noiseBuf = this.makeNoise(3)
+  }
+
+  private makeRoomImpulse(): AudioBuffer {
+    const ctx = this.ctx!
+    const length = Math.round(ctx.sampleRate * 2.2)
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate)
+    const smoothing = 1 - Math.exp(-2 * Math.PI * 4500 / ctx.sampleRate)
+    for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
+      const samples = impulse.getChannelData(channel)
+      let filtered = 0
+      for (let i = 0; i < length; i++) {
+        filtered += smoothing * (Math.random() * 2 - 1 - filtered)
+        samples[i] = filtered * Math.pow(1 - i / length, 2.5)
+      }
+    }
+    return impulse
   }
 
   private makeNoise(seconds: number): AudioBuffer {
@@ -405,6 +449,8 @@ class SynesthesiaEngine {
   configure(music: ColorMusic, timbre: Timbre, arrangement?: Arrangement): void {
     this.stopJourney()
     this.cancelChord()
+    this.swatches = [...music.swatches]
+    this.ambientSeed = dailyPhotoSeed(this.swatches, this.ambientDay ?? new Date())
     this.notes = music.scaleNotes
     this.scaleName = music.scaleName
     this.timbre = timbre
@@ -716,6 +762,23 @@ class SynesthesiaEngine {
     const out = this.ctx.createGain()
     out.connect(this.padBus!)
     this.ambientGain = out
+    this.ambientDay = new Date()
+    this.ambientSeed = dailyPhotoSeed(this.swatches, this.ambientDay)
+    const lfo = this.ctx.createOscillator()
+    lfo.frequency.value = 1 / 45
+    const modulation: [AudioParam, number][] = [
+      [this.padFilter!.frequency, PAD_CUTOFF * 0.25],
+      [this.master!.gain, MASTER_GAIN * 0.1],
+    ]
+    this.ambientDepths = modulation.map(([param, amount]) => {
+      const depth = this.ctx!.createGain()
+      depth.gain.value = amount
+      lfo.connect(depth)
+      depth.connect(param)
+      return depth
+    })
+    this.ambientLfo = lfo
+    lfo.start()
     void Promise.all([this.loadInstrument('piano'), this.loadInstrument(TIMBRE_INSTRUMENT[this.timbre])]).then(() => {
       if (this.ambientGain === out) this.playAmbientBar(out, 0, this.ctx!.currentTime + 0.04)
     })
@@ -729,6 +792,12 @@ class SynesthesiaEngine {
     const out = this.ambientGain
     if (!out) return
     this.ambientGain = null
+    this.ambientDay = null
+    this.ambientLfo?.stop()
+    this.ambientLfo?.disconnect()
+    this.ambientLfo = null
+    this.ambientDepths.forEach((depth) => depth.disconnect())
+    this.ambientDepths = []
     out.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.08)
     window.setTimeout(() => out.disconnect(), 400)
   }
@@ -745,6 +814,8 @@ class SynesthesiaEngine {
     const phraseBar = bar % 8
     const cadence = [0, 1, 2, 1, 0, 2, 1, 0]
     const chord = progression[cadence[phraseBar]]
+    const padRotation = (this.ambientSeed >>> 16) % chord.length
+    const voicing = [...chord.slice(padRotation), ...chord.slice(0, padRotation).map((note) => note + 12)]
     const lead = TIMBRE_INSTRUMENT[this.timbre]
     const backing = this.sampleBuffers.piano ? 'piano' : lead
     const melody = this.sampleBuffers[lead] ? lead : backing
@@ -756,18 +827,19 @@ class SynesthesiaEngine {
     const variation = ((Math.imul(this.arrangement.seed ^ (phraseBar + 1), 2654435761) >>> 0) % 100) / 100
     const ending = phraseBar === 3 || phraseBar === 7
 
-    this.playSample(backing, chord[0], 0.58 * accent, t, out)
-    if (!ending) this.playSample(backing, chord[1], 0.34 * accent, t + beat, out)
-    this.playSample(backing, chord[2], 0.42 * accent, t + beat * 1.5, out)
+    this.playSample(backing, voicing[0], 0.58 * accent, t, out)
+    if (!ending) this.playSample(backing, voicing[1], 0.34 * accent, t + beat, out)
+    this.playSample(backing, voicing[2], 0.42 * accent, t + beat * 1.5, out)
     if (!ending && (phraseBar === 0 || variation < density)) {
-      this.playSample(backing, chord[1], 0.30 * accent, t + beat * 3, out)
+      this.playSample(backing, voicing[1], 0.30 * accent, t + beat * 3, out)
     }
 
     // The second half answers the opening motif. Cadences leave the last beat open.
     profile.beats.forEach((placement, index) => {
       if (ending && index > 0) return
       if (index === 2 && phraseBar !== 0 && variation > density) return
-      const tone = ending ? 0 : profile.tones[phraseBar >= 4 ? (index + 1) % 3 : index]
+      const motifIndex = phraseBar >= 4 ? (index + 1) % 3 : index
+      const tone = ending ? 0 : (profile.tones[motifIndex] + this.ambientSeed % chord.length) % chord.length
       const register = phraseBar === 6 && index === 0 && variation < density && melody !== 'guitar-nylon'
         ? profile.register + 12 : profile.register
       this.playSample(melody, chord[tone] + register, (0.47 - index * 0.06) * accent, t + beat * placement, out)

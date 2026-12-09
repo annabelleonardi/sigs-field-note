@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { zoneById, type MemoryCard, type ZoneId } from '../data/echoes'
+import { JourneyMemoryCards } from './JourneyMemoryCards'
 import './campus-diorama.css'
 
 /**
@@ -26,13 +27,14 @@ const MAP_LABELS = [
 interface CampusDioramaProps {
   cards: MemoryCard[]
   selected: ZoneId | null
-  playingZone: ZoneId | null
+  journeyCards: MemoryCard[]
+  activeChapter: MemoryCard | null
   highlightZone: ZoneId | null
   onSelect: (zone: ZoneId) => void
   lang: 'zh' | 'en'
 }
 
-export default function CampusDiorama({ cards, selected, playingZone, highlightZone, onSelect, lang }: CampusDioramaProps) {
+export default function CampusDiorama({ cards, selected, journeyCards, activeChapter, highlightZone, onSelect, lang }: CampusDioramaProps) {
   return (
     <figure className="campus-diorama">
       <div className="campus-tableau">
@@ -60,13 +62,20 @@ export default function CampusDiorama({ cards, selected, playingZone, highlightZ
           return (
             <button key={zone} onClick={() => onSelect(zone)} aria-pressed={selected === zone}
               aria-label={lang === 'zh' ? `${label}，${count} 段记忆` : `${label}, ${count} ${count === 1 ? 'memory' : 'memories'}`}
-              data-lit={count > 0} data-sounding={playingZone === zone}
+              data-lit={count > 0} data-sounding={activeChapter?.zone === zone}
               className={`campus-anchor ${highlightZone === zone ? 'new-memory-light' : ''}`}
               style={{ '--anchor-x': `${x}%`, '--anchor-y': `${y}%` } as CSSProperties}>
               <span>{label}</span><span className="campus-count">{count}</span>
             </button>
           )
         })}
+        {CAMPUS_ANCHORS.map(({ zone, x, y }) => (
+          <JourneyMemoryCards key={zone} cards={journeyCards.filter((card) => card.zone === zone)}
+            activeChapter={activeChapter} lang={lang} className="journey-memory-map"
+            style={{ '--anchor-x': `${x}%`, '--anchor-y': `${y}%` } as CSSProperties} />
+        ))}
+        <JourneyMemoryCards cards={journeyCards.filter((card) => !CAMPUS_ANCHORS.some(({ zone }) => zone === card.zone))}
+          activeChapter={activeChapter} lang={lang} className="journey-memory-fallback" />
       </div>
       <figcaption>
         {lang === 'zh'

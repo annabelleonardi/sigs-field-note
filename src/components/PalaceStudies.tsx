@@ -1,5 +1,6 @@
 import { PRESETS } from '../utils/presets'
 import { zoneById, type MemoryCard, type ZoneId } from '../data/echoes'
+import { JourneyMemoryCards } from './JourneyMemoryCards'
 import './palace.css'
 
 export type Study = 'diorama' | 'atlas' | 'landscape'
@@ -27,8 +28,8 @@ export function illustrativeMemories(lang: 'zh' | 'en'): MemoryCard[] {
   })
 }
 
-export function PalaceStudy({ study, cards, selected, playingZone, highlightZone, onSelect, lang }: {
-  study: Study; cards: MemoryCard[]; selected: ZoneId | null; playingZone: ZoneId | null; highlightZone: ZoneId | null
+export function PalaceStudy({ study, cards, selected, journeyCards, activeChapter, highlightZone, onSelect, lang }: {
+  study: Study; cards: MemoryCard[]; selected: ZoneId | null; journeyCards: MemoryCard[]; activeChapter: MemoryCard | null; highlightZone: ZoneId | null
   onSelect: (zone: ZoneId) => void; lang: 'zh' | 'en'
 }) {
   return (
@@ -38,7 +39,7 @@ export function PalaceStudy({ study, cards, selected, playingZone, highlightZone
         const entries = cards.filter((item) => item.zone === preset.zone)
         const zone = zoneById(preset.zone)
         const label = lang === 'zh' ? zone.cn : zone.en
-        const active = playingZone === zone.id
+        const active = activeChapter?.zone === zone.id
         return (
           <button
             key={preset.id}
@@ -58,9 +59,13 @@ export function PalaceStudy({ study, cards, selected, playingZone, highlightZone
               {study === 'landscape' && selected === zone.id && entries[0]?.note && <em className="place-reflection">{entries[0].note}</em>}
               <small>{lang === 'zh' ? `${entries.length} 段记忆` : `${entries.length} ${entries.length === 1 ? 'memory' : 'memories'}`}</small>
             </span>
+            <JourneyMemoryCards cards={journeyCards.filter((card) => card.zone === zone.id)}
+              activeChapter={activeChapter} lang={lang} className="journey-memory-study" />
           </button>
         )
       })}
+      <JourneyMemoryCards cards={journeyCards.filter((card) => !PRESETS.some((preset) => preset.zone === card.zone))}
+        activeChapter={activeChapter} lang={lang} className="journey-memory-fallback" />
     </section>
   )
 }
