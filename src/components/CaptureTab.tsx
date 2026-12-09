@@ -60,7 +60,7 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
   const thumbFallback = (p: ScenePreset) => {
     if (thumbFallbacks[p.id]) return
     void resolvePresetImage(p).then((image) => {
-      setThumbFallbacks((m) => ({ ...m, [p.id]: image.src }))
+      setThumbFallbacks((m) => m[p.id] ? m : { ...m, [p.id]: image.src })
     })
   }
 
@@ -75,13 +75,18 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
     setPresetBusy(p.id)
     setPhotoError(false)
     try {
-      const image = await resolvePresetImage(p)
+      const fallback = thumbFallbacks[p.id]
+      const image = await (fallback ? loadImageFromSrc(fallback) : resolvePresetImage(p))
       if (request !== photoRequest.current) return
+      if (image.src.startsWith('data:')) setThumbFallbacks((m) => ({ ...m, [p.id]: image.src }))
       applyImage(image, p.zone)
       if (!active.current || preview !== previewRequest.current) return
       await engine.unlock()
       if (!active.current || preview !== previewRequest.current) return
-      engine.configure(analyzePhoto(image), major)
+      const music = analyzePhoto(image)
+      // Different photos can share a scale. Start each preview on a different degree.
+      const degree = PRESETS.indexOf(p)
+      engine.configure({ ...music, scaleNotes: music.scaleNotes.slice(degree) }, major, { seed: 1, vibe })
       engine.playChord()
     } catch {
       if (request === photoRequest.current) setPhotoError(true)
@@ -90,11 +95,26 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
     }
   }
 
+  const chooseZone = (nextZone: ZoneId) => {
+    const preset = PRESETS.find((entry) => entry.zone === nextZone)
+    if (preset) {
+      void choosePreset(preset)
+      return
+    }
+    if (photoRequest.current > 0) photoRequest.current++
+    previewRequest.current++
+    engine.cancelChord()
+    setPresetBusy(null)
+    setZone(nextZone)
+  }
+
   useEffect(() => {
     const request = photoRequest.current
     const preset = PRESETS[0]
     void resolvePresetImage(preset).then((image) => {
-      if (request === photoRequest.current) setImg(image)
+      if (request !== photoRequest.current) return
+      if (image.src.startsWith('data:')) setThumbFallbacks((m) => ({ ...m, [preset.id]: image.src }))
+      setImg(image)
     }).catch(() => {
       if (request === photoRequest.current) setPhotoError(true)
     })
@@ -187,16 +207,19 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
               <figcaption className="mt-2.5 text-sm text-muted">{t(ZONES.find((item) => item.id === zone)?.cn ?? '', ZONES.find((item) => item.id === zone)?.en ?? '')}</figcaption>
             </figure>
             <div className="mt-3 grid grid-cols-4 gap-2 lg:gap-3">
-              {PRESETS.map((p) => (
-                <button key={p.id} onClick={() => void choosePreset(p)} aria-pressed={img?.src === (thumbFallbacks[p.id] ?? new URL(p.src, window.location.href).href)}
-                  className="tactile min-w-0 text-left text-[11px] leading-tight text-muted lg:text-xs">
-                  <img src={thumbFallbacks[p.id] ?? p.src} alt="" draggable={false}
-                    className={`mb-1.5 aspect-[4/3] w-full rounded-sm border-2 object-cover ${zone === p.zone ? 'border-accent' : 'border-transparent'}`}
-                    onError={() => thumbFallback(p)} />
-                  {t(p.cn, p.en)}
-                  {presetBusy === p.id && <span aria-label={t('载入中', 'Loading')} className="ml-1">…</span>}
-                </button>
-              ))}
+              {PRESETS.map((p) => {
+                const selected = zone === p.zone && img?.src === (thumbFallbacks[p.id] ?? new URL(p.src, window.location.href).href)
+                return (
+                  <button key={p.id} onClick={() => void choosePreset(p)} aria-pressed={selected}
+                    className="tactile min-w-0 text-left text-[11px] leading-tight text-muted lg:text-xs">
+                    <img src={thumbFallbacks[p.id] ?? p.src} alt="" draggable={false}
+                      className={`mb-1.5 aspect-[4/3] w-full rounded-sm border-2 object-cover ${selected ? 'border-accent' : 'border-transparent'}`}
+                      onError={() => thumbFallback(p)} />
+                    {t(p.cn, p.en)}
+                    {presetBusy === p.id && <span aria-label={t('载入中', 'Loading')} className="ml-1">…</span>}
+                  </button>
+                )
+              })}
             </div>
           </section>
 
@@ -306,7 +329,8 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
               {ZONES.map((z) => (
                 <button
                   key={z.id}
-                  onClick={() => setZone(z.id)}
+                  onClick={() => chooseZone(z.id)}
+                  aria-pressed={zone === z.id}
                   style={{ minHeight: 40 }}
                   className={`tactile shrink-0 snap-start whitespace-nowrap rounded-full border px-3 py-2 text-[12px] ${
                     zone === z.id ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
