@@ -85,18 +85,6 @@ export default function App() {
     }
   }, [])
 
-  // iOS mutes Web Audio via the hardware silent switch even when the context
-  // runs fine — show a one-time, dismissible unmute hint on iPhones.
-  useEffect(() => {
-    if (!/iPhone|iPod/i.test(navigator.userAgent)) return
-    const timer = window.setTimeout(() => setShowIosMuteHint(true), 4000)
-    const autoHide = window.setTimeout(() => setShowIosMuteHint(false), 12000)
-    return () => {
-      window.clearTimeout(timer)
-      window.clearTimeout(autoHide)
-    }
-  }, [])
-
   useEffect(() => {
     if (!showSoundHint) return
     const timer = window.setInterval(() => {
