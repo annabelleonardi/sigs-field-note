@@ -14,6 +14,7 @@ const CAMPUS_ANCHORS = [
   { zone: 'lychee', x: 22, y: 55 },
   { zone: 'hbuilding', x: 58, y: 62 },
   { zone: 'metro', x: 94, y: 75 },
+  { zone: 'ducklake', x: 40, y: 56 },
   { zone: 'dorms', x: 90, y: 93, direction: 'southeast' },
   { zone: 'pkU', x: 96, y: 46, direction: 'east' },
   { zone: 'hit', x: 68, y: 92, direction: 'south' },
@@ -25,7 +26,6 @@ const MAP_LABELS = [
   { text: '学思楼', x: 48, y: 72 },
   { text: '海洋大楼', x: 66, y: 52 },
   { text: '大沙河', x: 13, y: 95 },
-  { text: '鸭子湖', x: 40, y: 56 },
   { text: 'C栋', x: 38, y: 33 },
 ] as const
 
