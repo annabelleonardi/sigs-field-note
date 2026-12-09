@@ -21,6 +21,7 @@ interface KeepsakeProps {
 export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace, returnToPalace, onSaveMemory, onPerspectiveChange }: KeepsakeProps) {
   const [playing, setPlaying] = useState(true)
   const [atmos, setAtmos] = useState(() => atmosphereFor(card.vibe, card.atmospheres))
+  const [autoAtmos, setAutoAtmos] = useState<AtmosId[]>(() => card.atmospheres === undefined ? VIBE_ATMOS[card.vibe] : [])
   const announced = useRef(false)
   const audioSession = useRef<{ playing: boolean; atmos: Record<AtmosId, boolean> } | null>(null)
   const [note, setNote] = useState(card.note)
@@ -75,7 +76,10 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
 
   const changePerspective = (nextMajor: MajorId, nextVibe: VibeId) => {
     if (nextMajor === card.major && nextVibe === card.vibe) return
-    if (nextVibe !== card.vibe) setAtmos(atmosphereFor(nextVibe))
+    if (nextVibe !== card.vibe) {
+      setAtmos(atmosphereFor(nextVibe))
+      setAutoAtmos(VIBE_ATMOS[nextVibe])
+    }
     setSaved(null)
     onPerspectiveChange(nextMajor, nextVibe)
   }
@@ -101,6 +105,7 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
     const next = !session.atmos[id]
     session.atmos = { ...session.atmos, [id]: next }
     setAtmos(session.atmos)
+    setAutoAtmos((layers) => layers.filter((layer) => layer !== id))
     setSaved(null)
     void engine.unlock().then(() => {
       if (audioSession.current === session && session.atmos[id] === next) engine.setAtmosphere(id, next)
@@ -231,19 +236,31 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
             {playing ? <Pause size={14} className="text-accent" /> : <Play size={14} className="text-accent" />}
             {playing ? t('暂停环境声', 'Pause') : t('播放环境声', 'Play')}
           </button>
-          {ATMO.map((a) => (
-            <button
-              key={a.id}
-              onClick={() => toggleAtmos(a.id)}
-              className={`tactile flex flex-1 items-center justify-center gap-1 rounded-xl border py-2.5 text-[11px] ${
-                atmos[a.id] ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
-              }`}
-            >
-              <a.icon size={13} />
-              {t(a.cn, a.en)}
-            </button>
-          ))}
+          {ATMO.map((a) => {
+            const auto = atmos[a.id] && autoAtmos.includes(a.id)
+            const style = auto
+              ? 'border-accent/30 bg-accent/10 text-ink'
+              : atmos[a.id] ? 'border-accent bg-accent text-white' : 'border-cardline bg-white text-muted'
+            return (
+              <button
+                key={a.id}
+                onClick={() => toggleAtmos(a.id)}
+                aria-pressed={atmos[a.id]}
+                aria-describedby={auto ? 'mood-linked-atmospheres' : undefined}
+                className={`tactile flex flex-1 items-center justify-center gap-1 rounded-xl border py-2.5 text-[11px] ${style}`}
+              >
+                <a.icon size={13} />
+                {t(a.cn, a.en)}
+                {auto && <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-accent" />}
+              </button>
+            )
+          })}
         </div>
+        {autoAtmos.length > 0 && (
+          <p id="mood-linked-atmospheres" className="mt-1.5 text-[11px] text-muted">
+            {t('· 心境联动', '· Linked to mood')}
+          </p>
+        )}
 
         {/* reflection */}
         <div className="mt-3 space-y-2">
