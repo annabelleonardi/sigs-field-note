@@ -2,7 +2,7 @@
 
 export type ParticleStyle = 'ai' | 'design' | 'marine' | 'materials' | 'env' | 'bio' | 'habitat' | 'global'
 export type MajorId = ParticleStyle | 'systems' | 'management' | 'other'
-export type ZoneId = 'dasha' | 'info' | 'lychee' | 'dorms' | 'sports' | 'hbuilding' | 'metro'
+export type ZoneId = 'dasha' | 'info' | 'lychee' | 'dorms' | 'sports' | 'hbuilding' | 'metro' | 'pkU' | 'hit'
 export type VibeId = 'focus' | 'chill' | 'spark' | 'homesick'
 
 export interface MajorDef {
@@ -110,6 +110,9 @@ export const ZONES: ZoneDef[] = [
   { id: 'sports', cn: '运动场', en: 'Sports Field', mapX: 306, mapY: 418 },
   { id: 'hbuilding', cn: 'H 楼', en: 'H-Building', mapX: 262, mapY: 238 },
   { id: 'metro', cn: '大学城站', en: 'Univ. Town Metro', mapX: 122, mapY: 462 },
+  // External neighbors in University Town.
+  { id: 'pkU', cn: '北大', en: 'PKU', mapX: 346, mapY: 210 },
+  { id: 'hit', cn: '哈工大', en: 'HIT', mapX: 245, mapY: 460 },
 ]
 
 export const zoneById = (id: ZoneId): ZoneDef => ZONES.find((z) => z.id === id) ?? ZONES[0]
