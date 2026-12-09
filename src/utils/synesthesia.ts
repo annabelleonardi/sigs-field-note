@@ -312,6 +312,16 @@ class SynesthesiaEngine {
   private ambientDay: Date | null = null
   private sampleBuffers: Partial<Record<InstrumentId, { midi: number; buf: AudioBuffer }[]>> = {}
   private sampleLoading: Partial<Record<InstrumentId, Promise<void>>> = {}
+  /** iOS: route output through an <audio> element (playback session ignores the silent switch). */
+  private streamDest: MediaStreamAudioDestinationNode | null = null
+  private mediaEl: HTMLAudioElement | null = null
+  private destinationConnected = false
+
+  private connectDestination(): void {
+    if (!this.ctx || this.destinationConnected) return
+    this.compressor!.connect(this.ctx.destination)
+    this.destinationConnected = true
+  }
 
   /** Create/resume the AudioContext. Safe to call on every gesture. */
   async unlock(): Promise<void> {
@@ -325,6 +335,25 @@ class SynesthesiaEngine {
     source.onended = () => source.disconnect()
     source.start(0)
     if (resume) await resume
+    // iOS: play the graph through an <audio> element so output ignores the
+    // silent switch; if element playback is refused, fall back to the
+    // destination route (muted-when-silent, as before).
+    if (this.streamDest) {
+      if (!this.mediaEl) {
+        const el = new Audio()
+        el.setAttribute('playsinline', '')
+        el.volume = 1
+        el.srcObject = this.streamDest.stream
+        this.mediaEl = el
+      }
+      if (this.mediaEl.paused) {
+        try {
+          await this.mediaEl.play()
+        } catch {
+          this.connectDestination()
+        }
+      }
+    }
     this.preloadTimbre()
     // preload EVERY instrument on the first gesture (~576KB local, parallel) —
     // otherwise the first 2-3 clicks play the oscillator fallback and then
@@ -345,7 +374,15 @@ class SynesthesiaEngine {
     this.compressor.threshold.value = -18
     this.compressor.ratio.value = 4
     this.compressor.knee.value = 20
-    this.compressor.connect(ctx.destination)
+    if (/iPhone|iPod|iPad/i.test(navigator.userAgent)) {
+      // iOS: pipe output into an <audio> element via MediaStream so playback
+      // uses the media session (ignores the silent switch). unlock() starts it.
+      this.streamDest = ctx.createMediaStreamDestination()
+      this.compressor.connect(this.streamDest)
+    } else {
+      this.compressor.connect(ctx.destination)
+      this.destinationConnected = true
+    }
 
     this.master = ctx.createGain()
     this.master.gain.value = MASTER_GAIN
