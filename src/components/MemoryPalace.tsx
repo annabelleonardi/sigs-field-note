@@ -5,7 +5,7 @@ import { arrangeJourney, type JourneyPlan } from '../utils/journey'
 import { engine } from '../utils/synesthesia'
 import { loadMemoryPhoto, type SharedMemory } from '../utils/memory'
 import { downloadPostcard, renderPostcard } from '../utils/postcard'
-import CampusDiorama, { CAMPUS_ANCHORS } from './CampusDiorama'
+import CampusDiorama from './CampusDiorama'
 import { illustrativeMemories, PalaceStudy, type Study } from './PalaceStudies'
 
 interface Props {
@@ -158,20 +158,20 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
           {studyMode
             ? <PalaceStudy study={study} cards={memories} selected={selectedZone} journeyCards={journeyOrder} activeChapter={chapter ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />
             : <CampusDiorama cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
-          {!studyMode && <h2 className="mb-2 mt-5 font-serif text-lg font-semibold">{t('其他记忆地点', 'Other memory locations')}</h2>}
-          <div className={`grid gap-2 ${studyMode ? 'mt-4 grid-cols-2' : 'grid-cols-2 md:grid-cols-3'}`} aria-label={t('校园角落', 'Campus places')}>
-            {zones.filter((entry) => studyMode || !CAMPUS_ANCHORS.some(({ zone }) => zone === entry.id)).map((entry) => {
-              const locationCards = memories.filter((card) => card.zone === entry.id)
-              const chosen = selectedZone === entry.id || chapter?.zone === entry.id
-              return <button key={entry.id} onClick={() => select(entry.id)} aria-pressed={selectedZone === entry.id} data-sounding={chapter?.zone === entry.id} className={`journey-location min-w-0 overflow-hidden rounded-lg border text-left ${chosen ? 'border-heritage' : 'border-cardline'} ${highlightZone === entry.id ? 'new-memory-light' : ''}`}>
-                {!studyMode && locationCards[0]?.thumb && <img src={locationCards[0].thumb} alt="" className="h-24 w-full object-cover sm:h-32" />}
-                <span className="flex items-center justify-between gap-1.5 px-3 py-3 text-sm">
-                  <span className={locationCards.length ? 'font-semibold text-ink' : 'text-muted'}>{t(entry.cn, entry.en)}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${locationCards.length ? 'bg-[#f2dfcb] text-[#614034]' : 'text-muted'}`} aria-label={t(`${locationCards.length} 段记忆`, `${locationCards.length} memories`)}>{locationCards.length}</span>
-                </span>
-              </button>
-            })}
-          </div>
+          {studyMode && (
+            <div className="mt-4 grid grid-cols-2 gap-2" aria-label={t('校园角落', 'Campus places')}>
+              {zones.map((entry) => {
+                const locationCards = memories.filter((card) => card.zone === entry.id)
+                const chosen = selectedZone === entry.id || chapter?.zone === entry.id
+                return <button key={entry.id} onClick={() => select(entry.id)} aria-pressed={selectedZone === entry.id} data-sounding={chapter?.zone === entry.id} className={`journey-location min-w-0 overflow-hidden rounded-lg border text-left ${chosen ? 'border-heritage' : 'border-cardline'} ${highlightZone === entry.id ? 'new-memory-light' : ''}`}>
+                  <span className="flex items-center justify-between gap-1.5 px-3 py-3 text-sm">
+                    <span className={locationCards.length ? 'font-semibold text-ink' : 'text-muted'}>{t(entry.cn, entry.en)}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs ${locationCards.length ? 'bg-[#f2dfcb] text-[#614034]' : 'text-muted'}`} aria-label={t(`${locationCards.length} 段记忆`, `${locationCards.length} memories`)}>{locationCards.length}</span>
+                  </span>
+                </button>
+              })}
+            </div>
+          )}
         </section>
 
         <section className="min-w-0 border-cardline lg:border-l lg:pl-6">
