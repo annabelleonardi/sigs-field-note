@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Boxes, Brush, Building2, Camera, Check, Dna, Gem, Globe, Leaf, Loader2, Mic, Sparkles, Waves } from 'lucide-react'
 import { PRESETS, resolvePresetImage, type ScenePreset } from '../utils/presets'
 import { analyzePhoto, captureAmbientEnergy, engine, VIBE_ATMOS, type AtmosId } from '../utils/synesthesia'
+import { updateProfile } from '../utils/profile'
 import { loadImageFromSrc } from '../utils/presets'
 import { MAJORS, VIBES, ZONES, majorById, type MajorId, type ParticleStyle, type VibeId, type ZoneId } from '../data/echoes'
 
@@ -167,6 +168,7 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
   // major chips act as an instrument sampler: one audibly distinct note per tap
   const sampleMajor = (m: MajorId) => {
     setMajor(m)
+    updateProfile({ major: m })
     const request = ++previewRequest.current
     void engine.unlock().then(() => {
       if (!active.current || request !== previewRequest.current) return
@@ -313,6 +315,7 @@ export default function CaptureTab({ lang, visible, major, vibe, setMajor, setVi
                   aria-pressed={vibe === v.id}
                   onClick={() => {
                     setVibe(v.id)
+                    updateProfile({ vibe: v.id })
                   }}
                   style={{ minHeight: 40 }}
                   className={`tactile shrink-0 snap-start whitespace-nowrap rounded-full border px-3 py-2 text-[12px] ${
