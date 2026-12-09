@@ -30,7 +30,7 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
   const t = (cn: string, en: string) => lang === 'zh' ? cn : en
   const [study, setStudy] = useState(studyPreference.current.study)
   const [examples, setExamples] = useState(studyPreference.current.examples)
-  const [chapter, setChapter] = useState<MemoryCard | null>(null)
+  const [chapterIndex, setChapterIndex] = useState<number | null>(null)
   const [listening, setListening] = useState(false)
   const [audioError, setAudioError] = useState(false)
   const [exportError, setExportError] = useState(false)
@@ -48,31 +48,38 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
   const visible = selectedZone ? memories.filter((card) => card.zone === selectedZone) : memories
   const zones = ZONES.filter((entry) => !examples || memories.some((card) => card.zone === entry.id))
   const [journeyOrder, setJourneyOrder] = useState<MemoryCard[]>([])
+  const chapter = chapterIndex === null ? null : journeyOrder[chapterIndex]
 
   useLayoutEffect(() => {
     if (root.current) root.current.scrollTop = scroll.current
     return () => { playback.current++; engine.stopJourney() }
   }, [scroll])
 
+  const clearJourney = () => {
+    setChapterIndex(null)
+    setJourneyOrder([])
+    setListening(false)
+  }
+
   const stop = () => {
     playback.current++
     engine.stopJourney()
-    setChapter(null)
-    setListening(false)
+    clearJourney()
+    setAudioError(false)
   }
 
   const play = (plan: JourneyPlan) => {
     const request = ++playback.current
     setAudioError(false)
     setListening(true)
-    setChapter(null)
+    setChapterIndex(null)
     setJourneyOrder(plan.chapters)
     void engine.playJourney(plan, (index) => {
-      if (request === playback.current) setChapter(plan.chapters[index])
+      if (request === playback.current) setChapterIndex(index)
     }, () => {
-      if (request === playback.current) { setChapter(null); setListening(false) }
+      if (request === playback.current) clearJourney()
     }).catch(() => {
-      if (request === playback.current) { setListening(false); setAudioError(true) }
+      if (request === playback.current) { clearJourney(); setAudioError(true) }
     })
   }
 
@@ -102,7 +109,7 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
           <h1 className="mt-2 font-serif text-4xl font-semibold lg:text-5xl">{t('清深记忆宫殿', 'My Memory Palace')}</h1>
           <p className="mt-2 text-sm text-muted">{t('一本可以听见的校园日记。', 'A campus diary you can hear.')}</p>
         </div>
-        <button disabled={!journey.chapters.length} onClick={() => listening ? stop() : play(journey)} className="flex min-h-11 items-center gap-2 rounded-lg bg-heritage px-4 py-2 text-sm font-semibold text-white disabled:opacity-45">
+        <button disabled={!listening && !journey.chapters.length} onClick={() => listening ? stop() : play(journey)} className="flex min-h-11 items-center gap-2 rounded-lg bg-heritage px-4 py-2 text-sm font-semibold text-white disabled:opacity-45">
           {listening ? <Square size={15} /> : <Headphones size={16} />}
           {listening ? t('停止播放', 'Stop listening') : t('聆听我的清深', 'Listen to my SIGS')}
         </button>
@@ -134,7 +141,9 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
       {(listening || audioError) && <div className="mb-5 rounded-lg border border-cardline px-4 py-3">
         <p role="status" className="font-serif text-base">
           {audioError ? t('声音暂时无法播放，请重试。', 'Audio could not start. Try again.')
-            : chapter ? label(chapter.zone) : t('正在准备声音…', 'Preparing the sound…')}
+            : chapterIndex !== null
+              ? t(`第 ${chapterIndex + 1} 章 / 共 ${journeyOrder.length} 章`, `Chapter ${chapterIndex + 1} / ${journeyOrder.length}`)
+              : t('正在准备声音…', 'Preparing the sound…')}
         </p>
         {listening && <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted">
           {journeyOrder.map((entry) => <span key={entry.id} className={`rounded-full border border-cardline px-2 py-1 ${chapter?.id === entry.id ? 'bg-heritage text-white' : ''}`}>{label(entry.zone)}</span>)}
@@ -147,14 +156,14 @@ export default function MemoryPalace({ lang, cards, pins, selectedZone, onSelect
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(290px,1fr)] lg:gap-9">
         <section className="min-w-0">
           {studyMode
-            ? <PalaceStudy study={study} cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />
-            : <CampusDiorama cards={memories} selected={selectedZone} playingZone={chapter?.zone ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
+            ? <PalaceStudy study={study} cards={memories} selected={selectedZone} journeyCards={journeyOrder} activeChapter={chapter ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />
+            : <CampusDiorama cards={memories} selected={selectedZone} journeyCards={journeyOrder} activeChapter={chapter ?? null} highlightZone={highlightZone} onSelect={select} lang={lang} />}
           {!studyMode && <h2 className="mb-2 mt-5 font-serif text-lg font-semibold">{t('其他记忆地点', 'Other memory locations')}</h2>}
           <div className={`grid gap-2 ${studyMode ? 'mt-4 grid-cols-2' : 'grid-cols-2 md:grid-cols-3'}`} aria-label={t('校园角落', 'Campus places')}>
             {zones.filter((entry) => studyMode || !CAMPUS_ANCHORS.some(({ zone }) => zone === entry.id)).map((entry) => {
               const locationCards = memories.filter((card) => card.zone === entry.id)
               const chosen = selectedZone === entry.id || chapter?.zone === entry.id
-              return <button key={entry.id} onClick={() => select(entry.id)} aria-pressed={selectedZone === entry.id} className={`min-w-0 overflow-hidden rounded-lg border text-left ${chosen ? 'border-heritage' : 'border-cardline'} ${highlightZone === entry.id ? 'new-memory-light' : ''}`}>
+              return <button key={entry.id} onClick={() => select(entry.id)} aria-pressed={selectedZone === entry.id} data-sounding={chapter?.zone === entry.id} className={`journey-location min-w-0 overflow-hidden rounded-lg border text-left ${chosen ? 'border-heritage' : 'border-cardline'} ${highlightZone === entry.id ? 'new-memory-light' : ''}`}>
                 {!studyMode && locationCards[0]?.thumb && <img src={locationCards[0].thumb} alt="" className="h-24 w-full object-cover sm:h-32" />}
                 <span className="flex items-center justify-between gap-1.5 px-3 py-3 text-sm">
                   <span className={locationCards.length ? 'font-semibold text-ink' : 'text-muted'}>{t(entry.cn, entry.en)}</span>
