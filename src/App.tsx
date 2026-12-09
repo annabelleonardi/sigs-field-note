@@ -35,7 +35,6 @@ export default function App() {
   const [notice, setNotice] = useState<'photo' | 'storage' | null>(null)
   const [opening, setOpening] = useState(false)
   const [showSoundHint, setShowSoundHint] = useState(false)
-  const [showIosMuteHint, setShowIosMuteHint] = useState(false)
   const openRequest = useRef(0)
   const palaceScroll = useRef(0)
   const studyPreference = useRef<{ study: Study; examples: boolean }>({ study: 'diorama', examples: studyMode })
@@ -269,16 +268,6 @@ export default function App() {
             轻触开启声音 / Tap for sound
           </button>
           <button type="button" className="tactile p-2" aria-label={lang === 'zh' ? '关闭声音提示' : 'Dismiss sound hint'} onClick={() => setShowSoundHint(false)}>
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-      {showIosMuteHint && (
-        <div className="fixed bottom-20 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-1 rounded-full border border-cardline bg-paper px-3 py-2 text-xs text-ink shadow-md">
-          <span className="whitespace-normal">
-            {lang === 'zh' ? '听不到声音？iPhone 静音开关会静音网页合成音，请关闭静音' : 'No sound? The iPhone silent switch mutes web audio — flip it off'}
-          </span>
-          <button type="button" className="tactile p-2" aria-label={lang === 'zh' ? '关闭提示' : 'Dismiss hint'} onClick={() => setShowIosMuteHint(false)}>
             <X size={14} aria-hidden="true" />
           </button>
         </div>
