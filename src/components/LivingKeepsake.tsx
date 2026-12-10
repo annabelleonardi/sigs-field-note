@@ -116,6 +116,10 @@ export default function LivingKeepsake({ card, img, lang, onClose, onViewPalace,
 
   const savePng = () => {
     const c = updatedCard()
+    if (saved === null) {
+      const result = onSaveMemory(c)
+      setSaved(result)
+    }
     const png = renderPostcard(c, img, lang)
     const filename = `sigs-fieldnote-${card.scaleName.replace(/\s/g, '')}-${new Date(card.createdAt).toISOString().slice(0, 10)}.png`
     void (async () => {
