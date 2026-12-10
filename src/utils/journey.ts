@@ -28,13 +28,7 @@ function harmonyBelow(midi: number): number {
 
 export function arrangeJourney(cards: MemoryCard[]): JourneyPlan {
   const ordered = [...cards].sort((a, b) => a.createdAt - b.createdAt)
-  const middle = Math.floor(ordered.length / 2)
-  const ends = [ordered[0]?.zone, ordered[ordered.length - 1]?.zone]
-  const otherPlaces = ordered.slice(1, -1)
-    .map((card, index) => ({ card, distance: Math.abs(index + 1 - middle) }))
-    .filter(({ card }) => !ends.includes(card.zone))
-    .sort((a, b) => a.distance - b.distance)
-  const chapters = ordered.length <= 3 ? ordered : [ordered[0], otherPlaces[0]?.card ?? ordered[middle], ordered[ordered.length - 1]]
+  const chapters = ordered
   const tempo = chapters.length ? Math.round(Math.min(84, Math.max(67, chapters.reduce((total, card) => total + card.bpm, 0) / chapters.length))) : 74
   const notes: JourneyNote[] = []
   chapters.forEach((card, index) => {
