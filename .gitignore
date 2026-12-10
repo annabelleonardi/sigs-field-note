@@ -4,3 +4,8 @@ dist/
 .DS_Store
 .env*
 /tmp/sigs-fieldnote-audit-pack-v2.md
+
+# working artifacts (local only)
+.trae/
+.trae-html-share-packages/
+sigs-fieldnote-audit-pack-v2.md
